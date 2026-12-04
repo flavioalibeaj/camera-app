@@ -1,19 +1,33 @@
-import { effect, inject, Injectable, signal } from '@angular/core';
+import { effect, inject, Injectable, InjectionToken, signal } from '@angular/core';
+import type { TurnConfig } from '../../../environments/app-environment';
+import { environment } from '../../../environments/environment';
 import type { SignalPayload } from '../models/signal-message';
 import { rtcLog } from '../utils/rtc-log';
 import { CallStats, summarizeStats } from '../utils/rtc-stats.util';
 import { SignalingService } from './signaling.service';
 
+/** The optional TURN server (from the environment file; a token so tests can set one). */
+export const TURN_CONFIG = new InjectionToken<TurnConfig | undefined>('TURN_CONFIG', {
+  providedIn: 'root',
+  factory: () => environment.turn,
+});
+
 /**
  * ICE servers help the two browsers find a network path to each other.
  * - STUN: "what is my public IP:port?" Lets peers behind home routers (NAT)
  *   connect directly. Free, tiny, never sees your media.
- * - TURN (later, spec section 9): a relay for networks where a direct path is
- *   impossible. Media then goes through it.
+ * - TURN (optional, spec §9): a relay for networks where no direct path works
+ *   (strict firewalls, symmetric NAT, some mobile carriers). Media then flows
+ *   THROUGH it, still encrypted: the relay can't decrypt it.
+ *
+ * `iceTransportPolicy: 'relay'` throws away every candidate except TURN ones:
+ * the honest way to prove your TURN server works.
  */
-export const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-};
+export function buildRtcConfig(turn: TurnConfig | undefined, forceRelay: boolean): RTCConfiguration {
+  const iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+  if (turn) iceServers.push({ urls: turn.urls, username: turn.username, credential: turn.credential });
+  return { iceServers, iceTransportPolicy: forceRelay ? 'relay' : 'all' };
+}
 
 /** How often the debug numbers refresh while connected (spec §7.2). */
 export const STATS_INTERVAL_MS = 2000;
@@ -35,6 +49,12 @@ export const STATS_INTERVAL_MS = 2000;
 @Injectable({ providedIn: 'root' })
 export class PeerConnectionService {
   private readonly signaling = inject(SignalingService);
+  private readonly turn = inject(TURN_CONFIG);
+
+  /** Is a TURN server configured? (The force-relay switch needs one.) */
+  readonly hasTurn = !!this.turn;
+  /** Debug: use ONLY the TURN relay. Kept for the following calls too. */
+  readonly forceRelay = signal(false);
 
   /** The other person's audio + video. */
   readonly remoteStream = signal<MediaStream | null>(null);
@@ -78,8 +98,10 @@ export class PeerConnectionService {
    */
   create(localStream: MediaStream | null): void {
     this.close();
-    rtcLog('🆕', '[pc] creating RTCPeerConnection', RTC_CONFIG);
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const config = buildRtcConfig(this.turn, this.forceRelay());
+    // (Logged without the TURN password.)
+    rtcLog('🆕', '[pc] creating RTCPeerConnection', { servers: config.iceServers?.map((s) => s.urls), policy: config.iceTransportPolicy });
+    const pc = new RTCPeerConnection(config);
     this.pc = pc;
 
     // 1. Attach every local track. Passing `localStream` too means the other
@@ -175,6 +197,26 @@ export class PeerConnectionService {
       if (msg.description) await this.handleDescription(pc, msg.description);
       else if (msg.candidate) await this.handleCandidate(pc, msg.candidate);
     });
+  }
+
+  /**
+   * Debug switch: relay-only on/off, during a call too.
+   *
+   * New rules alone change nothing: the current path stays in use. So we also
+   * restart ICE (gather fresh candidates under the new policy) and send a new
+   * offer carrying them. Whoever flips the switch makes that offer. If both
+   * people flipped it in the same instant, the two offers would collide
+   * ("glare"); fine for a debug toggle.
+   */
+  setForceRelay(on: boolean): void {
+    if (on && !this.turn) return; // relay-only without TURN = no candidates at all
+    this.forceRelay.set(on);
+    const pc = this.pc;
+    if (!pc) return; // applies to the next call
+    rtcLog('🛰️', `[pc] force relay ${on ? 'ON' : 'off'}: new ICE policy, restarting ICE`);
+    pc.setConfiguration(buildRtcConfig(this.turn, on));
+    pc.restartIce();
+    void this.makeOffer();
   }
 
   /**

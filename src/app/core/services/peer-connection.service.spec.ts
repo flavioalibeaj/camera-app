@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { PeerConnectionService, RTC_CONFIG, STATS_INTERVAL_MS } from './peer-connection.service';
+import { buildRtcConfig, PeerConnectionService, STATS_INTERVAL_MS, TURN_CONFIG } from './peer-connection.service';
 import { SignalingService } from './signaling.service';
 
 /** Records every call so tests can check the order of WebRTC steps. */
@@ -39,6 +39,7 @@ class FakeRTCPeerConnection {
     this.calls.push(`addIceCandidate:${c.candidate}`);
   });
   readonly restartIce = vi.fn(() => this.calls.push('restartIce'));
+  readonly setConfiguration = vi.fn((c: RTCConfiguration) => this.calls.push(`setConfiguration:${c.iceTransportPolicy}`));
   readonly getStats = vi.fn(async () => new Map([['CP1', { id: 'CP1', type: 'candidate-pair', timestamp: 1, nominated: true, state: 'succeeded', currentRoundTripTime: 0.05 }]]));
   readonly close = vi.fn(() => this.calls.push('close'));
   readonly channel = { label: 'chat', close: vi.fn() };
@@ -104,8 +105,8 @@ describe('PeerConnectionService', () => {
   it('create() uses the STUN config and adds every local track', () => {
     service.create(fakeStream());
 
-    expect(pc().config).toBe(RTC_CONFIG);
-    expect(RTC_CONFIG.iceServers?.[0].urls).toBe('stun:stun.l.google.com:19302');
+    expect(pc().config).toEqual({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }], iceTransportPolicy: 'all' });
+    expect(service.hasTurn).toBe(false);
     expect(pc().calls).toEqual(['addTrack:audio', 'addTrack:video']);
     expect(service.hasConnection).toBe(true);
   });
@@ -300,5 +301,66 @@ describe('PeerConnectionService', () => {
 
     expect(first.close).toHaveBeenCalled();
     expect(FakeRTCPeerConnection.instances).toHaveLength(2);
+  });
+
+  describe('TURN and force relay', () => {
+    const turn = { urls: 'turn:192.168.1.42:3478', username: 'demo', credential: 'secret' };
+
+    function withTurn(): PeerConnectionService {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: SignalingService, useValue: { sendSignal } },
+          { provide: TURN_CONFIG, useValue: turn },
+        ],
+      });
+      return TestBed.inject(PeerConnectionService);
+    }
+
+    it('buildRtcConfig: STUN only, STUN + TURN, and relay-only', () => {
+      expect(buildRtcConfig(undefined, false).iceServers).toEqual([{ urls: 'stun:stun.l.google.com:19302' }]);
+      expect(buildRtcConfig(turn, false)).toEqual({
+        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, turn],
+        iceTransportPolicy: 'all',
+      });
+      expect(buildRtcConfig(turn, true).iceTransportPolicy).toBe('relay');
+    });
+
+    it('a configured TURN server is used by new connections', () => {
+      const peer = withTurn();
+      peer.create(fakeStream());
+
+      expect(peer.hasTurn).toBe(true);
+      expect(pc().config.iceServers).toContainEqual(turn);
+    });
+
+    it('force relay mid-call: new policy, ICE restart, then a new offer', async () => {
+      const peer = withTurn();
+      peer.create(fakeStream());
+
+      peer.setForceRelay(true);
+      await vi.waitFor(() => expect(sendSignal).toHaveBeenCalled());
+
+      expect(pc().calls).toEqual(expect.arrayContaining(['setConfiguration:relay', 'restartIce', 'createOffer']));
+      const order = ['setConfiguration:relay', 'restartIce', 'createOffer'].map((c) => pc().calls.indexOf(c));
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(peer.forceRelay()).toBe(true);
+    });
+
+    it('the choice is kept for the next connection', () => {
+      const peer = withTurn();
+      peer.setForceRelay(true); // no call yet: just remembered
+      peer.create(fakeStream());
+
+      expect(pc().config.iceTransportPolicy).toBe('relay');
+    });
+
+    it('is refused without a TURN server', () => {
+      service.create(fakeStream());
+      service.setForceRelay(true);
+
+      expect(service.forceRelay()).toBe(false);
+      expect(pc().setConfiguration).not.toHaveBeenCalled();
+    });
   });
 });

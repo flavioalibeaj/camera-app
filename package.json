@@ -7,6 +7,8 @@
     "start:https": "ng serve --ssl --host 0.0.0.0 --proxy-config proxy.conf.json",
     "dev": "concurrently -n server,client \"npm --prefix server run dev\" \"npm start\"",
     "dev:https": "node scripts/lan-urls.mjs && concurrently -n server,client \"npm --prefix server run dev\" \"npm run start:https\"",
+    "dev:turn": "concurrently -n server,client \"npm --prefix server run dev\" \"npm start -- -c turn\"",
+    "dev:https:turn": "node scripts/lan-urls.mjs && concurrently -n server,client \"npm --prefix server run dev\" \"npm run start:https -- -c turn\"",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test"
