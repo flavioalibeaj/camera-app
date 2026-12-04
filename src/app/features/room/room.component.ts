@@ -26,6 +26,7 @@ import { map } from 'rxjs';
 import { CallService, CallState } from '../../core/services/call.service';
 import { MediaService } from '../../core/services/media.service';
 import { PeerConnectionService } from '../../core/services/peer-connection.service';
+import { WakeLockService } from '../../core/services/wake-lock.service';
 import { readStoredName } from '../../core/utils/display-name.util';
 import { parseRoomCode } from '../../core/utils/room-id.util';
 import { LocalPreviewComponent } from '../../shared/local-preview/local-preview.component';
@@ -61,6 +62,7 @@ export class RoomComponent implements OnInit {
   protected readonly media = inject(MediaService);
   private readonly router = inject(Router);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly wakeLock = inject(WakeLockService);
 
   /** From the URL `/room/:id` (bound by `withComponentInputBinding()`). */
   readonly id = input.required<string>();
@@ -104,12 +106,20 @@ export class RoomComponent implements OnInit {
       untracked(() => this.revealControls());
     });
 
+    // Keep the phone screen on while you're in the room (a sleeping phone
+    // pauses its camera). Released when the call ends or the room is left.
+    effect(() => {
+      if (this.live()) void this.wakeLock.acquire();
+      else void this.wakeLock.release();
+    });
+
     this.call.notices$.pipe(takeUntilDestroyed()).subscribe((n) => {
       this.snackBar.open(n.kind === 'peer-joined' ? `${n.name} joined` : `${n.name} left`, undefined, { duration: 3000 });
     });
 
     inject(DestroyRef).onDestroy(() => {
       this.clearHideTimer();
+      void this.wakeLock.release();
       // Back button, nav link, closed route…: leaving the page hangs up.
       if (this.started && this.call.state() !== 'ended') this.call.hangUp();
     });

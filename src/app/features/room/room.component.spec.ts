@@ -7,6 +7,7 @@ import { CameraError } from '../../core/services/camera.service';
 import { CallNotice, CallService, CallState } from '../../core/services/call.service';
 import { MediaService } from '../../core/services/media.service';
 import { PeerConnectionService } from '../../core/services/peer-connection.service';
+import { WakeLockService } from '../../core/services/wake-lock.service';
 import { NAME_STORAGE_KEY } from '../../core/utils/display-name.util';
 import { CONTROLS_HIDE_DELAY_MS, RoomComponent } from './room.component';
 
@@ -39,6 +40,7 @@ describe('RoomComponent', () => {
   let media: FakeMedia;
   let snack: { open: ReturnType<typeof vi.fn> };
   let navigate: ReturnType<typeof vi.spyOn>;
+  let wakeLock: { acquire: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     localStorage.clear();
@@ -46,6 +48,7 @@ describe('RoomComponent', () => {
     call = new FakeCall();
     media = new FakeMedia();
     snack = { open: vi.fn() };
+    wakeLock = { acquire: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
     await TestBed.configureTestingModule({
       imports: [RoomComponent],
       providers: [
@@ -54,6 +57,7 @@ describe('RoomComponent', () => {
         { provide: PeerConnectionService, useClass: FakePeer },
         { provide: MediaService, useValue: media },
         { provide: MatSnackBar, useValue: snack },
+        { provide: WakeLockService, useValue: wakeLock },
       ],
     }).compileComponents();
     navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -169,6 +173,23 @@ describe('RoomComponent', () => {
 
     expect(snack.open).toHaveBeenNthCalledWith(1, 'Bob joined', undefined, expect.anything());
     expect(snack.open).toHaveBeenNthCalledWith(2, 'Bob left', undefined, expect.anything());
+  });
+
+  it('keeps the screen awake while in the room, and lets it sleep afterwards', () => {
+    create();
+    setState('waiting');
+    TestBed.tick();
+    expect(wakeLock.acquire).toHaveBeenCalled();
+
+    setState('room-full');
+    TestBed.tick();
+    expect(wakeLock.release).toHaveBeenCalled();
+
+    wakeLock.release.mockClear();
+    setState('in-call');
+    TestBed.tick();
+    fixture.destroy();
+    expect(wakeLock.release).toHaveBeenCalled();
   });
 
   it('leaving the page hangs up once', () => {
