@@ -262,6 +262,26 @@ Every step is logged in DevTools → Console, with emoji prefixes:
 
 **If the remote video stays black:** check for the 🎥 lines in the console. If they are missing, `ontrack` never fired. If the video is there but silent, the browser blocked autoplay with sound, so click **Click to start audio**.
 
+### The room
+
+The app's toolbar and navigation are hidden in a room, so the video gets the whole screen. What you see depends on the call state:
+
+| State | Screen |
+|---|---|
+| waiting | **Waiting card** with the link, plus **Copy link** and **Share** (Share only appears where the Web Share API exists, mostly on phones) |
+| connecting | "Connecting to Bob…" |
+| in call | The other person fills the screen. Your own video is a small mirrored tile you can **drag** anywhere. |
+| reconnecting | A red "Reconnecting…" banner over the video |
+| peer left | "Bob left", then the waiting card again. The same link still works. |
+| room full | A card explaining that the room is full, with **Back to lobby** |
+| camera error | The permission card, with **Retry** and **Back to lobby** |
+
+More details:
+- **Controls bar**: mic, camera, and hang up. On desktop it fades out after 3 seconds without mouse or keyboard activity during a call. It never fades while keyboard focus is inside it, and it never fades on touch screens.
+- **Snackbars** show "Bob joined" and "Bob left".
+- **Hang up** takes you to the lobby with the room code already filled in, so rejoining is one click.
+- **Opening a room link without a name** also lands in the lobby with the code filled in.
+
 ### Video chat decisions
 
 1. **One app, not a new repo.** The spec describes a fresh `video-chat/` repo with `client/` and `server/`. Instead, the video chat lives inside this camera app: the repo root *is* the client, and `server/` sits next to it. The spec's `npm --prefix client …` commands become plain `npm …` at the root, and `proxy.conf.json` is at the root.
@@ -287,6 +307,11 @@ Every step is logged in DevTools → Console, with emoji prefixes:
 18. **The data channel is created in milestone 3.** The offerer creates the `chat` channel before `createOffer()`, as spec 7.2 describes, so the offer includes it. Chat itself is built in milestone 7.
 19. **ICE restart.** When `iceConnectionState` becomes `failed`, only the side that made the offer calls `restartIce()` and sends a new offer, and only once per connection. If both sides re-offered at the same time, their offers would collide ("glare").
 20. **The peer-left delay is 3 seconds.** "The other person left" shows for 3 s, then the state returns to `waiting` on the same link.
-21. **Nameless visitors are called "Guest"** in milestone 3. Opening a room link directly, with no name stored, joins as "Guest" until milestone 4 adds a better flow.
+21. **Nameless visitors go to the lobby first.** In milestone 3 they joined as "Guest". Since milestone 4, opening a room link with no stored name redirects to `/call?code=<id>`. The lobby pre-fills the code from the query param, which reaches the component through `withComponentInputBinding()`.
 22. **The STUN server is hard-coded** in `RTC_CONFIG` for now. `environment.ts` with optional TURN comes later (spec section 9).
 23. **Autoplay fallback.** The remote video isn't muted, so the other person can be heard. Browsers may block autoplay with sound when a room link is opened directly, before any click on the page. When that happens, a **Click to start audio** button appears.
+24. **Hang up goes back to the lobby, not to `/`.** The spec says hanging up returns to the lobby at `/`. In this app the lobby is `/call`, and hang-up adds `?code=<id>` so you can rejoin with one click.
+25. **The controls show only working features.** Flip and screen share (milestone 6), chat (7), and snapshot and record (9) get their buttons in the milestone that builds them. There are no disabled placeholders.
+26. **The red hang-up button uses tokens, not `color="warn"`.** Material 3 buttons no longer support `color="warn"`, so the button sets the `--mat-fab-*` tokens to the `error` colors.
+27. **What counts as "desktop" for auto-hiding.** Controls auto-hide only when the CDK `Breakpoints.Handset` query doesn't match. Activity means `mousemove`, `touchstart`, `keydown` or `focusin` anywhere in the room.
+28. **The status pill is temporary.** The small top-left pill (the other person's name) is replaced by the connection-status chip and debug panel in milestone 8.
