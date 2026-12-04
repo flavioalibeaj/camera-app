@@ -1,0 +1,48 @@
+import type { DataMessage } from '../models/data-message';
+import { MAX_NAME_LENGTH } from './display-name.util';
+
+export const MAX_CHAT_LENGTH = 1000;
+
+/**
+ * Turns raw data-channel input into a typed message, or `null`.
+ *
+ * ⚠️ Whatever arrives over the data channel comes from ANOTHER browser, so it
+ * is untrusted: it could be modified, malformed or huge. We check every field
+ * instead of trusting `JSON.parse(...) as DataMessage`. (Angular's `{{ }}`
+ * escapes HTML when rendering, so the text can't inject markup either.)
+ */
+export function parseDataMessage(raw: unknown): DataMessage | null {
+  // Text frames only; also cap the size before parsing anything.
+  if (typeof raw !== 'string' || raw.length > MAX_CHAT_LENGTH * 8) return null;
+
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isObject(value)) return null;
+
+  if (value['type'] === 'chat') {
+    const { id, from, text, sentAt } = value;
+    if (!isString(id, 1, 100) || !isString(from, 1, MAX_NAME_LENGTH) || !isString(text, 1, MAX_CHAT_LENGTH)) return null;
+    if (typeof sentAt !== 'number' || !Number.isFinite(sentAt)) return null;
+    return { type: 'chat', id, from, text, sentAt };
+  }
+
+  if (value['type'] === 'state') {
+    const { mic, cam, screen } = value;
+    if (typeof mic !== 'boolean' || typeof cam !== 'boolean' || typeof screen !== 'boolean') return null;
+    return { type: 'state', mic, cam, screen };
+  }
+
+  return null; // unknown type: maybe a newer version of the app; ignore it
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isString(v: unknown, min: number, max: number): v is string {
+  return typeof v === 'string' && v.length >= min && v.length <= max;
+}
