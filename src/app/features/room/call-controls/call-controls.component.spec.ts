@@ -14,6 +14,14 @@ class FakeMedia {
   hasMultipleCameras = signal(false);
   switching = signal(false);
   flip = vi.fn(async () => true);
+  canScreenShare = false;
+  screenStream = signal<MediaStream | null>(null);
+  sharing = computed(() => this.screenStream() !== null);
+  startScreenShare = vi.fn(async () => {
+    this.screenStream.set({} as MediaStream);
+    return true;
+  });
+  stopScreenShare = vi.fn(async () => this.screenStream.set(null));
 }
 
 describe('CallControlsComponent', () => {
@@ -70,6 +78,38 @@ describe('CallControlsComponent', () => {
     expect(spy).toHaveBeenCalled();
   });
 
+  describe('share screen', () => {
+    function withShare(supported: boolean, isMobile = false): void {
+      fixture.destroy();
+      media.canScreenShare = supported;
+      mobile.next(isMobile);
+      fixture = TestBed.createComponent(CallControlsComponent);
+      fixture.detectChanges();
+    }
+
+    it('is hidden where getDisplayMedia is missing, and on phones', () => {
+      withShare(false);
+      expect(byLabel('Share your screen')).toBeNull();
+      withShare(true, true);
+      expect(byLabel('Share your screen')).toBeNull();
+    });
+
+    it('toggles sharing on and off', () => {
+      withShare(true);
+      byLabel('Share your screen')!.click();
+      fixture.detectChanges();
+      expect(media.startScreenShare).toHaveBeenCalled();
+
+      const stop = byLabel('Stop sharing your screen')!;
+      expect(stop.getAttribute('aria-pressed')).toBe('true');
+      expect(stop.textContent).toContain('cancel_presentation');
+      stop.click();
+      fixture.detectChanges();
+      expect(media.stopScreenShare).toHaveBeenCalled();
+      expect(byLabel('Share your screen')).toBeTruthy();
+    });
+  });
+
   describe('switch camera', () => {
     function show(isMobile: boolean, twoCameras: boolean): void {
       mobile.next(isMobile);
@@ -92,6 +132,11 @@ describe('CallControlsComponent', () => {
       expect(media.flip).toHaveBeenCalled();
 
       media.switching.set(true);
+      fixture.detectChanges();
+      expect(byLabel('Switch camera')!.disabled).toBe(true);
+
+      media.switching.set(false);
+      media.screenStream.set({} as MediaStream); // sharing: the camera isn't being sent
       fixture.detectChanges();
       expect(byLabel('Switch camera')!.disabled).toBe(true);
     });

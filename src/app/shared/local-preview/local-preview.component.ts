@@ -5,7 +5,10 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MediaService } from '../../core/services/media.service';
 
-/** Your own camera (mirrored when it's the selfie camera), with mic/camera toggles on top. */
+/**
+ * What you send: your camera (mirrored when it's the selfie camera) or your
+ * shared screen, with mic/camera toggles on top.
+ */
 @Component({
   selector: 'app-local-preview',
   imports: [MatButtonModule, MatIconModule, MatProgressSpinnerModule, MatTooltipModule],
@@ -17,9 +20,9 @@ import { MediaService } from '../../core/services/media.service';
                    (and browsers only allow autoplay for muted videos anyway).
       playsinline: without it, iOS Safari jumps to fullscreen playback.
     -->
-    <video #video class="video" autoplay muted playsinline [class.hidden]="!media.camEnabled()" [class.mirrored]="mirrored()" aria-label="Your camera preview"></video>
+    <video #video class="video" autoplay muted playsinline [class.hidden]="!media.camEnabled() && !media.sharing()" [class.mirrored]="mirrored()" aria-label="Your camera preview"></video>
 
-    @if (!media.camEnabled()) {
+    @if (!media.camEnabled() && !media.sharing()) {
       <div class="placeholder" role="img" aria-label="Camera is off">
         <mat-icon>videocam_off</mat-icon>
       </div>
@@ -109,8 +112,11 @@ export class LocalPreviewComponent {
   protected readonly media = inject(MediaService);
   readonly showControls = input(true);
 
-  /** Only the selfie camera is mirrored: the back camera shows the world as it is. */
-  protected readonly mirrored = computed(() => this.media.facingMode() === 'user');
+  /**
+   * Only the selfie camera is mirrored. The back camera shows the world as it
+   * is, and a mirrored screen share would show backwards text.
+   */
+  protected readonly mirrored = computed(() => this.media.facingMode() === 'user' && !this.media.sharing());
 
   private readonly video = viewChild.required<ElementRef<HTMLVideoElement>>('video');
 
@@ -119,7 +125,7 @@ export class LocalPreviewComponent {
     // URL, the element plays the camera frames directly.
     effect(() => {
       const el = this.video().nativeElement;
-      const stream = this.media.localStream();
+      const stream = this.media.screenStream() ?? this.media.localStream();
       if (el.srcObject !== stream) el.srcObject = stream;
     });
   }

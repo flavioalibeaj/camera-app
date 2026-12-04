@@ -31,6 +31,8 @@ class FakeMedia {
   error = signal<CameraError | null>(null);
   hasAudio = computed(() => true);
   facingMode = signal<'user' | 'environment'>('user');
+  screenStream = signal<MediaStream | null>(null);
+  sharing = computed(() => this.screenStream() !== null);
   hasMultipleCameras = signal(false);
   switching = signal(false);
   toggleMic = vi.fn();

@@ -6,6 +6,8 @@ interface FakeTrack {
   kind: 'audio' | 'video';
   enabled: boolean;
   stop: ReturnType<typeof vi.fn>;
+  contentHint?: string;
+  onended?: (() => void) | null;
 }
 
 function fakeStream(kinds: FakeTrack['kind'][] = ['audio', 'video']) {
@@ -35,10 +37,11 @@ class FakeMediaStream {
 describe('MediaService', () => {
   let getUserMedia: ReturnType<typeof vi.fn>;
   let enumerateDevices: ReturnType<typeof vi.fn>;
+  let getDisplayMedia: ReturnType<typeof vi.fn> | undefined;
   let peer: { replaceVideoTrack: ReturnType<typeof vi.fn> };
 
   function setup(): MediaService {
-    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia, enumerateDevices } });
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia, enumerateDevices, getDisplayMedia } });
     vi.stubGlobal('MediaStream', FakeMediaStream);
     Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
     TestBed.configureTestingModule({ providers: [{ provide: PeerConnectionService, useValue: peer }] });
@@ -50,6 +53,7 @@ describe('MediaService', () => {
   beforeEach(() => {
     getUserMedia = vi.fn(async () => fakeStream().stream);
     enumerateDevices = vi.fn(async () => cameras(1));
+    getDisplayMedia = undefined;
     peer = { replaceVideoTrack: vi.fn(async () => true) };
   });
 
@@ -270,6 +274,86 @@ describe('MediaService', () => {
       const media = setup();
       expect(await media.flip()).toBe(false);
       expect(getUserMedia).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('screen share', () => {
+    async function inCall() {
+      const camera = fakeStream();
+      const screen = fakeStream(['video']);
+      getUserMedia = vi.fn(async () => camera.stream);
+      getDisplayMedia = vi.fn(async () => screen.stream);
+      const media = setup();
+      await media.start();
+      return { media, camera, screen, cameraTrack: camera.tracks.find((t) => t.kind === 'video')! };
+    }
+
+    it('is unavailable without getDisplayMedia', async () => {
+      const media = setup();
+      expect(media.canScreenShare).toBe(false);
+      expect(await media.startScreenShare()).toBe(false);
+    });
+
+    it('sends the screen instead of the camera, tuned for text', async () => {
+      const { media, screen, cameraTrack } = await inCall();
+
+      expect(await media.startScreenShare()).toBe(true);
+
+      expect(getDisplayMedia).toHaveBeenCalledWith({ video: true });
+      expect(media.sharing()).toBe(true);
+      expect(screen.tracks[0].contentHint).toBe('detail');
+      expect(peer.replaceVideoTrack).toHaveBeenCalledWith(screen.tracks[0]);
+      expect(cameraTrack.stop).not.toHaveBeenCalled(); // camera kept for an instant switch back
+    });
+
+    it('stopScreenShare() stops the screen and puts the camera back', async () => {
+      const { media, screen, cameraTrack } = await inCall();
+      await media.startScreenShare();
+
+      await media.stopScreenShare();
+
+      expect(screen.tracks[0].stop).toHaveBeenCalled();
+      expect(media.sharing()).toBe(false);
+      expect(peer.replaceVideoTrack).toHaveBeenLastCalledWith(cameraTrack);
+    });
+
+    it('the browser’s own "Stop sharing" button also switches back to the camera', async () => {
+      const { media, screen, cameraTrack } = await inCall();
+      await media.startScreenShare();
+
+      screen.tracks[0].onended!();
+
+      await vi.waitFor(() => expect(peer.replaceVideoTrack).toHaveBeenLastCalledWith(cameraTrack));
+      expect(media.sharing()).toBe(false);
+    });
+
+    it('cancelling the picker is not an error', async () => {
+      const { media } = await inCall();
+      getDisplayMedia!.mockRejectedValueOnce(domError('NotAllowedError'));
+
+      expect(await media.startScreenShare()).toBe(false);
+      expect(media.sharing()).toBe(false);
+      expect(media.error()).toBeNull();
+      expect(peer.replaceVideoTrack).not.toHaveBeenCalled();
+    });
+
+    it('flip is refused while sharing', async () => {
+      const { media } = await inCall();
+      await media.startScreenShare();
+      getUserMedia.mockClear();
+
+      expect(await media.flip()).toBe(false);
+      expect(getUserMedia).not.toHaveBeenCalled();
+    });
+
+    it('stopAll() (hang up) also stops the screen', async () => {
+      const { media, screen } = await inCall();
+      await media.startScreenShare();
+
+      media.stopAll();
+
+      expect(screen.tracks[0].stop).toHaveBeenCalled();
+      expect(media.sharing()).toBe(false);
     });
   });
 });

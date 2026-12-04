@@ -16,6 +16,7 @@ class FakeMedia {
     return true;
   });
   stopAll = vi.fn(() => this.localStream.set(null));
+  screenStream = signal<MediaStream | null>(null);
 }
 
 class FakeSignaling {
@@ -37,6 +38,7 @@ class FakePeer {
   makeOffer = vi.fn(async () => undefined);
   handleSignal = vi.fn(async () => undefined);
   close = vi.fn(() => (this.hasConnection = false));
+  replaceVideoTrack = vi.fn(async () => true);
 }
 
 describe('CallService', () => {
@@ -113,6 +115,20 @@ describe('CallService', () => {
     expect(peer.makeOffer).toHaveBeenCalledTimes(2);
     expect(call.state()).toBe('connecting');
     expect(call.peerName()).toBe('Carol');
+  });
+
+  it('someone joining while you share your screen receives the screen, not the camera', async () => {
+    await call.start('abc-defg-hij', 'Alice');
+    signaling.joined$.next({ roomId: 'abc-defg-hij', isInitiator: true });
+    signaling.peerJoined$.next({ name: 'Bob' });
+    expect(peer.replaceVideoTrack).not.toHaveBeenCalled(); // camera: nothing to replace
+
+    const screenTrack = { kind: 'video' } as MediaStreamTrack;
+    media.screenStream.set({ getVideoTracks: () => [screenTrack] } as unknown as MediaStream);
+    signaling.peerLeft$.next();
+    signaling.peerJoined$.next({ name: 'Carol' });
+
+    expect(peer.replaceVideoTrack).toHaveBeenCalledWith(screenTrack);
   });
 
   it('the second person creates the pc and waits for the offer', async () => {

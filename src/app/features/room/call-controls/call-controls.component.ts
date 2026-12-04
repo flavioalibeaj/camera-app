@@ -47,11 +47,25 @@ import { MediaService } from '../../../core/services/media.service';
         mat-fab
         class="control"
         (click)="flip()"
-        [disabled]="media.switching()"
+        [disabled]="media.switching() || media.sharing()"
         aria-label="Switch camera"
         matTooltip="Switch camera"
       >
         <mat-icon>cameraswitch</mat-icon>
+      </button>
+    }
+
+    @if (canShare()) {
+      <button
+        mat-fab
+        class="control"
+        [class.active]="media.sharing()"
+        (click)="toggleShare()"
+        [attr.aria-label]="media.sharing() ? 'Stop sharing your screen' : 'Share your screen'"
+        [attr.aria-pressed]="media.sharing()"
+        [matTooltip]="media.sharing() ? 'Stop sharing' : 'Share screen'"
+      >
+        <mat-icon>{{ media.sharing() ? 'cancel_presentation' : 'present_to_all' }}</mat-icon>
       </button>
     }
 
@@ -69,6 +83,10 @@ import { MediaService } from '../../../core/services/media.service';
     .control {
       --mat-fab-container-color: rgb(60 64 67 / 90%);
       --mat-fab-foreground-color: #fff;
+    }
+    .active {
+      --mat-fab-container-color: var(--mat-sys-primary);
+      --mat-fab-foreground-color: var(--mat-sys-on-primary);
     }
     .off {
       --mat-fab-container-color: var(--mat-sys-on-surface-variant);
@@ -98,6 +116,13 @@ export class CallControlsComponent {
    * whether they face "front" or "back", so `facingMode` can't pick between them.
    */
   protected readonly canFlip = computed(() => this.isMobile() && this.media.hasMultipleCameras());
+  /** Desktop only (spec): phones have no `getDisplayMedia`, and tablets rarely do. */
+  protected readonly canShare = computed(() => this.media.canScreenShare && !this.isMobile());
+
+  protected toggleShare(): void {
+    if (this.media.sharing()) void this.media.stopScreenShare();
+    else void this.media.startScreenShare();
+  }
 
   protected async flip(): Promise<void> {
     if (!(await this.media.flip())) this.flipFailed.emit();

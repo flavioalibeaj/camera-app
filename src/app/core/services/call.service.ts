@@ -115,7 +115,7 @@ export class CallService {
       this.state.set('waiting');
     } else {
       // Someone is already here and will send us an offer: get ready to answer.
-      this.peer.create(this.media.localStream());
+      this.createPeer();
       this.state.set('connecting');
       if (p.peerName) this.noticesSubject.next({ kind: 'peer-joined', name: p.peerName });
     }
@@ -125,7 +125,7 @@ export class CallService {
     this.clearPeerLeftTimer();
     this.peerName.set(p.name);
     // A fresh RTCPeerConnection for every new person (never reuse a closed one).
-    this.peer.create(this.media.localStream());
+    this.createPeer();
     this.state.set('connecting');
     this.noticesSubject.next({ kind: 'peer-joined', name: p.name });
     void this.peer.makeOffer();
@@ -133,8 +133,19 @@ export class CallService {
 
   private onSignal(msg: SignalPayload): void {
     // Normally the pc already exists (created on `joined`); this is a safety net.
-    if (!this.peer.hasConnection) this.peer.create(this.media.localStream());
+    if (!this.peer.hasConnection) this.createPeer();
     void this.peer.handleSignal(msg);
+  }
+
+  /**
+   * A new RTCPeerConnection with our camera + mic. If we are sharing our screen
+   * (e.g. someone rejoined mid-share), the screen replaces the camera right
+   * away: `replaceTrack` is allowed before any offer/answer too.
+   */
+  private createPeer(): void {
+    this.peer.create(this.media.localStream());
+    const screen = this.media.screenStream()?.getVideoTracks()[0];
+    if (screen) void this.peer.replaceVideoTrack(screen);
   }
 
   private onPeerLeft(): void {

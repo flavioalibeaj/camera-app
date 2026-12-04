@@ -17,6 +17,8 @@ class FakeMediaService {
   error = signal<CameraError | null>(null);
   starting = signal(false);
   facingMode = signal<'user' | 'environment'>('user');
+  screenStream = signal<MediaStream | null>(null);
+  sharing = computed(() => this.screenStream() !== null);
   hasAudio = computed(() => true);
   hasVideo = computed(() => true);
   start = vi.fn(async () => true);

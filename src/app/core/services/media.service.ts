@@ -15,8 +15,9 @@ import { PeerConnectionService } from './peer-connection.service';
  * the hop from the lobby ("green room") to the room: you start the call with
  * the same mic/camera state you chose in the lobby.
  *
- * Switching the camera during a call (`flip()`) swaps the track inside the
- * live connection with `PeerConnectionService.replaceVideoTrack()`.
+ * Switching the camera (`flip()`) or sharing the screen (`startScreenShare()`)
+ * swaps the outgoing video inside the live connection with
+ * `PeerConnectionService.replaceVideoTrack()`.
  */
 @Injectable({ providedIn: 'root' })
 export class MediaService {
@@ -34,6 +35,11 @@ export class MediaService {
   readonly switching = signal(false);
   /** Front + back camera? Only then does a flip button make sense. */
   readonly hasMultipleCameras = signal(false);
+  /** Your shared screen/window/tab while screen sharing, else null. */
+  readonly screenStream = signal<MediaStream | null>(null);
+  readonly sharing = computed(() => this.screenStream() !== null);
+  /** Phones (and old browsers) have no `getDisplayMedia`. */
+  readonly canScreenShare = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
 
   readonly hasAudio = computed(() => (this.localStream()?.getAudioTracks().length ?? 0) > 0);
   readonly hasVideo = computed(() => (this.localStream()?.getVideoTracks().length ?? 0) > 0);
@@ -137,7 +143,8 @@ export class MediaService {
    */
   async flip(): Promise<boolean> {
     const stream = this.localStream();
-    if (!stream || this.switching()) return false;
+    // While sharing, the camera isn't what's being sent: nothing to flip.
+    if (!stream || this.switching() || this.sharing()) return false;
     this.switching.set(true);
     const previous = this.facingMode();
     const generation = this.generation;
@@ -154,14 +161,70 @@ export class MediaService {
     }
   }
 
+  /**
+   * Sends your screen instead of your camera.
+   *
+   * `getDisplayMedia` always shows the browser's own picker: a page can never
+   * capture your screen silently. Cancelling the picker rejects with
+   * NotAllowedError, which is not an error worth showing: nothing happens.
+   *
+   * The camera stays open meanwhile (its light stays on), so switching back
+   * is instant and needs no new permission.
+   */
+  async startScreenShare(): Promise<boolean> {
+    if (!this.canScreenShare || !this.localStream() || this.sharing()) return false;
+    const generation = this.generation;
+
+    let screen: MediaStream;
+    try {
+      screen = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    } catch {
+      return false; // picker cancelled
+    }
+    const track = screen.getVideoTracks()[0];
+    if (!track || generation !== this.generation || this.sharing()) {
+      screen.getTracks().forEach((t) => t.stop()); // hung up while the picker was open
+      return false;
+    }
+
+    // Tells the encoder this is text/slides: keep it sharp (resolution) rather
+    // than smooth (frame rate), the opposite of what suits a face ('motion').
+    track.contentHint = 'detail';
+    // The browser's own "Stop sharing" bar ends the track: switch back then too.
+    track.onended = () => void this.stopScreenShare();
+
+    this.screenStream.set(screen);
+    await this.peer.replaceVideoTrack(track);
+    return true;
+  }
+
+  /** Back to the camera. */
+  async stopScreenShare(): Promise<void> {
+    const screen = this.screenStream();
+    if (!screen) return;
+    this.stopScreen(screen);
+    const camera = this.localStream()?.getVideoTracks()[0];
+    if (camera) await this.peer.replaceVideoTrack(camera);
+  }
+
   /** Releases camera + mic (the browser's recording indicator goes away). */
   stopAll(): void {
     this.generation++;
     this.starting.set(false);
+    const screen = this.screenStream();
+    if (screen) this.stopScreen(screen);
     this.localStream()
       ?.getTracks()
       .forEach((t) => t.stop());
     this.localStream.set(null);
+  }
+
+  private stopScreen(screen: MediaStream): void {
+    this.screenStream.set(null);
+    screen.getTracks().forEach((t) => {
+      t.onended = null;
+      t.stop();
+    });
   }
 
   // `ideal` = "try to get this, but give me whatever is closest".
