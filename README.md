@@ -272,17 +272,47 @@ The app's toolbar and navigation are hidden in a room, so the video gets the who
 |---|---|
 | waiting | **Waiting card** with the link, plus **Copy link** and **Share** (Share only appears where the Web Share API exists, mostly on phones) |
 | connecting | "Connecting to Bob…" |
-| in call | The other person fills the screen. Your own video is a small mirrored tile you can **drag** anywhere. |
+| in call | The other person fills the screen. Your own video is a small tile you can **drag** anywhere. It is mirrored for the selfie camera only. |
 | reconnecting | A red "Reconnecting…" banner over the video |
 | peer left | "Bob left", then the waiting card again. The same link still works. |
 | room full | A card explaining that the room is full, with **Back to lobby** |
 | camera error | The permission card, with **Retry** and **Back to lobby** |
 
 More details:
-- **Controls bar**: mic, camera, and hang up. On desktop it fades out after 3 seconds without mouse or keyboard activity during a call. It never fades while keyboard focus is inside it, and it never fades on touch screens.
+- **Controls bar**: mic, camera, switch camera (phones and tablets with two cameras), share screen (desktop), and hang up. On desktop it fades out after 3 seconds without mouse or keyboard activity during a call. It never fades while keyboard focus is inside it, and it never fades on touch screens.
 - **Snackbars** show "Bob joined" and "Bob left".
 - **Hang up** takes you to the lobby with the room code already filled in, so rejoining is one click.
 - **Opening a room link without a name** also lands in the lobby with the code filled in.
+
+### Flip camera and screen share
+
+Both features change **what video you send** without touching the call, using `RTCRtpSender.replaceTrack()`:
+
+```
+pc.getSenders()  →  [ sender(audio: mic), sender(video: camera) ]
+                                              │
+                    replaceTrack(back camera / screen / camera again)
+```
+
+- Every track added with `addTrack` gets an **RTCRtpSender**, the object that encodes and sends that one track. `replaceTrack(newTrack)` swaps its source in place.
+- There's **no renegotiation**: no new offer or answer goes through the signaling server, and the connection stays `connected`. The other side keeps the same remote stream and simply starts receiving different frames.
+- The alternative, `removeTrack` followed by `addTrack`, changes the session description. It needs a full offer/answer round trip, and the video freezes meanwhile.
+
+**Switch camera** (`cameraswitch`, phones and tablets with two cameras):
+1. Stop the current camera **first**. Most phones can't run both cameras at once, so opening the second one fails while the first is open.
+2. Open the other one with `facingMode: 'environment'` (or `'user'`). The microphone is not touched, so the other person keeps hearing you.
+3. Call `replaceTrack(newCameraTrack)`. If the other camera can't be opened, the previous one is reopened and a snackbar says "Couldn't switch camera".
+
+Your tile is mirrored for the selfie camera only. Mirroring is CSS, display-only: the other person always sees you unmirrored.
+
+**Share screen** (`present_to_all`, desktop):
+- `getDisplayMedia({ video: true })` opens the browser's picker. A page can never capture your screen without it. Cancelling the picker just does nothing.
+- The screen track gets `contentHint = 'detail'`. That asks the encoder to keep text sharp, and to drop frame rate rather than resolution.
+- Stop with the button, or with the browser's own **Stop sharing** bar (the track's `ended` event). Either way, the camera is put back with `replaceTrack`.
+- The camera stays open while you share. Switching back is instant, but its light stays on.
+- If someone joins while you're sharing, their new connection gets the screen straight away.
+
+To watch it happen, open `chrome://webrtc-internals` during a call. While flipping or sharing, no new `createOffer` or `setRemoteDescription` appears, and the connection state stays `connected`.
 
 ### Video call on your phone
 
@@ -354,3 +384,11 @@ More details:
 29. **`scripts/lan-urls.mjs` prints the phone URL.** Before `dev:https` starts, it lists the PC's non-internal IPv4 addresses. Virtual adapters a phone can't reach (WSL, Hyper-V, VirtualBox, Docker…) are skipped, so you don't have to look the address up with `ipconfig`.
 30. **The screen stays awake in a room.** This isn't in the spec. Without it, a phone that sleeps after about 30 s pauses its camera and breaks the phone test. `WakeLockService` uses the Screen Wake Lock API. Browsers without the API keep their normal behaviour.
 31. **No custom certificate.** `ng serve --ssl` generates its own self-signed certificate. We don't commit or generate certificate files (`*.pem` / `*.key` are git-ignored anyway).
+32. **Flip stops the old camera before opening the new one.** The spec stops it after the new one is opened, but most phones can't open both cameras at once. If opening the other camera fails, the previous one is reopened.
+33. **Flip is offered only on phones and tablets with two cameras.** The spec says "mobile only". Desktop webcams don't report front or back, so `facingMode` can't choose between them. The two-camera check is extra: it hides the button on single-camera devices.
+34. **A new `MediaStream` after flipping.** Setting the `localStream` signal to the same, mutated stream object wouldn't notify anyone, so the preview gets a fresh stream: the same mic plus the new camera.
+35. **The camera stays open while sharing the screen.** Switching back is instant and needs no permission prompt. The cost is that the camera light stays on.
+36. **`contentHint = 'detail'` for the screen:** sharp text matters more than smooth motion.
+37. **A new connection while sharing sends the screen.** `CallService.createPeer()` replaces the camera with the screen right after `create()`. `replaceTrack` works before negotiation too.
+38. **Share is desktop only, and hidden where `getDisplayMedia` is missing** (phones, most tablets). This follows the spec.
+39. **Known limitation until milestone 7:** the receiver can't tell a screen from a camera. On a phone the remote video uses `object-fit: cover`, so a shared screen is cropped at the sides. Turning the phone sideways helps. The data channel will be able to say "this is a screen".
