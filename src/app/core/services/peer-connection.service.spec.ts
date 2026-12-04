@@ -20,7 +20,20 @@ class FakeRTCPeerConnection {
   onconnectionstatechange: (() => void) | null = null;
   ondatachannel: ((e: { channel: unknown }) => void) | null = null;
 
-  readonly addTrack = vi.fn((track: { kind: string }) => this.calls.push(`addTrack:${track.kind}`));
+  readonly senders: { track: { kind: string }; replaceTrack: ReturnType<typeof vi.fn> }[] = [];
+  readonly addTrack = vi.fn((track: { kind: string }) => {
+    this.calls.push(`addTrack:${track.kind}`);
+    const sender = {
+      track,
+      replaceTrack: vi.fn(async (t: { kind: string }) => {
+        sender.track = t;
+      }),
+    };
+    this.senders.push(sender);
+  });
+  getSenders() {
+    return this.senders;
+  }
   readonly addIceCandidate = vi.fn(async (c: RTCIceCandidateInit) => {
     if (!this.remoteDescription) throw new Error('InvalidStateError: no remote description');
     this.calls.push(`addIceCandidate:${c.candidate}`);
@@ -234,6 +247,25 @@ describe('PeerConnectionService', () => {
     old.connectionState = 'failed';
     old.onconnectionstatechange?.(); // a late event from the closed pc
     expect(service.connectionState()).toBe('new');
+  });
+
+  it("replaceVideoTrack() swaps the video sender's track, without renegotiating", async () => {
+    service.create(fakeStream());
+    const screen = { kind: 'video', label: 'screen' } as MediaStreamTrack;
+
+    expect(await service.replaceVideoTrack(screen)).toBe(true);
+
+    const [audio, video] = pc().senders;
+    expect(video.replaceTrack).toHaveBeenCalledWith(screen);
+    expect(audio.replaceTrack).not.toHaveBeenCalled();
+    expect(pc().calls).not.toContain('createOffer'); // no new offer/answer
+    expect(sendSignal).not.toHaveBeenCalled();
+  });
+
+  it('replaceVideoTrack() returns false when there is no call (yet)', async () => {
+    expect(await service.replaceVideoTrack({ kind: 'video' } as MediaStreamTrack)).toBe(false);
+    service.create(fakeStream(['audio']));
+    expect(await service.replaceVideoTrack({ kind: 'video' } as MediaStreamTrack)).toBe(false);
   });
 
   it('create() replaces an existing connection with a fresh one', () => {

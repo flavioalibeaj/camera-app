@@ -160,6 +160,28 @@ export class PeerConnectionService {
     });
   }
 
+  /**
+   * Swaps the video we SEND (camera → other camera, camera → screen…).
+   *
+   * Every track added with `addTrack` gets an RTCRtpSender: the object that
+   * encodes and sends that one track. `sender.replaceTrack(newTrack)` changes
+   * its source in place:
+   * - NO renegotiation: no new offer/answer, the connection is untouched;
+   * - the other side keeps the same remote stream: only the frames change.
+   * The alternative, `removeTrack` + `addTrack`, changes the session description,
+   * needs a full offer/answer round trip, and freezes the video meanwhile.
+   *
+   * Resolves `false` when there's nothing to replace (no call yet): the next
+   * `create()` simply attaches whatever track is current.
+   */
+  async replaceVideoTrack(track: MediaStreamTrack): Promise<boolean> {
+    const sender = this.pc?.getSenders().find((s) => s.track?.kind === 'video');
+    if (!sender) return false;
+    rtcLog('🔀', `[pc] replacing the outgoing video track (${track.label || track.kind})`);
+    await sender.replaceTrack(track);
+    return true;
+  }
+
   /** Closes the connection and resets everything for the next call. */
   close(): void {
     const pc = this.pc;
