@@ -1,0 +1,263 @@
+import { inject, Injectable, signal } from '@angular/core';
+import type { SignalPayload } from '../models/signal-message';
+import { rtcLog } from '../utils/rtc-log';
+import { SignalingService } from './signaling.service';
+
+/**
+ * ICE servers help the two browsers find a network path to each other.
+ * - STUN: "what is my public IP:port?" Lets peers behind home routers (NAT)
+ *   connect directly. Free, tiny, never sees your media.
+ * - TURN (later, spec section 9): a relay for networks where a direct path is
+ *   impossible. Media then goes through it.
+ */
+export const RTC_CONFIG: RTCConfiguration = {
+  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+};
+
+/**
+ * Owns the RTCPeerConnection: the browser object that negotiates and carries
+ * the direct audio/video/data link to the other person.
+ *
+ * The dance (see README → "How a call connects"):
+ *   offerer: createOffer → setLocalDescription → send ─┐
+ *   answerer:          setRemoteDescription(offer) ◄──┘
+ *                      createAnswer → setLocalDescription → send ─┐
+ *   offerer: setRemoteDescription(answer) ◄────────────────────────┘
+ *   both, in parallel: send/receive ICE candidates until a path works.
+ *
+ * One RTCPeerConnection = one call with one person. When the other person
+ * leaves, it is closed and a NEW one is created for the next call.
+ */
+@Injectable({ providedIn: 'root' })
+export class PeerConnectionService {
+  private readonly signaling = inject(SignalingService);
+
+  /** The other person's audio + video. */
+  readonly remoteStream = signal<MediaStream | null>(null);
+  /** Overall result: new → connecting → connected (or disconnected / failed / closed). */
+  readonly connectionState = signal<RTCPeerConnectionState>('new');
+  /** The network-path search: new → checking → connected/completed (or disconnected / failed). */
+  readonly iceConnectionState = signal<RTCIceConnectionState>('new');
+  /** The offer/answer dance: stable → have-local-offer / have-remote-offer → stable. */
+  readonly signalingState = signal<RTCSignalingState>('stable');
+  /** The `chat` data channel (used from Milestone 7). */
+  readonly dataChannel = signal<RTCDataChannel | null>(null);
+
+  private pc: RTCPeerConnection | null = null;
+  /** ICE candidates that arrived before the remote description. See `handleCandidate`. */
+  private pendingCandidates: RTCIceCandidateInit[] = [];
+  /** Signals are processed one at a time, in arrival order (see `handleSignal`). */
+  private work: Promise<void> = Promise.resolve();
+  private isOfferer = false;
+  private iceRestarted = false;
+
+  get hasConnection(): boolean {
+    return this.pc !== null;
+  }
+
+  /**
+   * Creates a fresh RTCPeerConnection and attaches our camera + mic to it.
+   * Any previous connection is closed first.
+   */
+  create(localStream: MediaStream | null): void {
+    this.close();
+    rtcLog('🆕', '[pc] creating RTCPeerConnection', RTC_CONFIG);
+    const pc = new RTCPeerConnection(RTC_CONFIG);
+    this.pc = pc;
+
+    // 1. Attach every local track. Passing `localStream` too means the other
+    //    side receives them grouped in one stream (`event.streams[0]`).
+    localStream?.getTracks().forEach((track) => pc.addTrack(track, localStream));
+
+    // 2. ICE: the browser discovers possible network paths ("candidates") one
+    //    by one: your LAN address (host), your public address via STUN
+    //    (srflx)… Each one is sent to the other side as soon as it's found
+    //    ("trickle ICE"), instead of waiting for all of them.
+    pc.onicecandidate = (event) => {
+      if (this.pc !== pc) return;
+      if (event.candidate) {
+        rtcLog('🧊', `[pc] sending ICE candidate (${candidateType(event.candidate.candidate)})`);
+        this.signaling.sendSignal({ candidate: event.candidate.toJSON() });
+      } else {
+        rtcLog('🧊', '[pc] ICE gathering complete');
+      }
+    };
+
+    // 3. The other person's tracks arrive here (once per track: audio, video).
+    pc.ontrack = (event) => {
+      if (this.pc !== pc) return;
+      rtcLog('🎥', `[pc] remote ${event.track.kind} track arrived`);
+      const [stream] = event.streams;
+      if (stream) {
+        this.remoteStream.set(stream);
+      } else {
+        // Rare: a track sent without a stream. Collect it into our own stream.
+        const own = this.remoteStream() ?? new MediaStream();
+        own.addTrack(event.track);
+        this.remoteStream.set(own);
+      }
+    };
+
+    // 4. State changes: logged so you can watch the call come alive.
+    pc.onsignalingstatechange = () => {
+      if (this.pc !== pc) return;
+      rtcLog('🧭', `[pc] signalingState → ${pc.signalingState}`);
+      this.signalingState.set(pc.signalingState);
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (this.pc !== pc) return;
+      rtcLog('❄️', `[pc] iceConnectionState → ${pc.iceConnectionState}`);
+      this.iceConnectionState.set(pc.iceConnectionState);
+      if (pc.iceConnectionState === 'failed') this.restartIceOnce(pc);
+    };
+    pc.onconnectionstatechange = () => {
+      if (this.pc !== pc) return;
+      rtcLog('🔗', `[pc] connectionState → ${pc.connectionState}`);
+      this.connectionState.set(pc.connectionState);
+    };
+
+    // 5. The answerer receives the data channel the offerer created.
+    pc.ondatachannel = (event) => {
+      if (this.pc !== pc) return;
+      rtcLog('💬', `[pc] data channel "${event.channel.label}" received`);
+      this.dataChannel.set(event.channel);
+    };
+  }
+
+  /** Offerer side: called by whoever received `peer-joined`. */
+  makeOffer(): Promise<void> {
+    return this.enqueue(async (pc) => {
+      this.isOfferer = true;
+
+      // The data channel must exist BEFORE createOffer(): the offer then
+      // describes it, and the other side gets it via `ondatachannel`.
+      if (!this.dataChannel()) {
+        this.dataChannel.set(pc.createDataChannel('chat', { ordered: true }));
+      }
+
+      // 1. Caller creates an offer: an SDP text describing the media it wants
+      //    to send (tracks, codecs, the data channel, security fingerprints).
+      const offer = await pc.createOffer();
+      // 2. Apply it locally. This also starts ICE candidate gathering.
+      await pc.setLocalDescription(offer);
+      // 3. Send it to the other person through the signaling server.
+      rtcLog('📤', '[pc] sending offer');
+      this.signaling.sendSignal({ description: { type: offer.type, sdp: offer.sdp } });
+    });
+  }
+
+  /**
+   * Handles an offer, an answer or an ICE candidate from the other person.
+   *
+   * These are async browser operations. If two messages were handled at the
+   * same time, a candidate could be applied while the offer is still being
+   * set. Chaining them on one promise processes them strictly in order.
+   */
+  handleSignal(msg: SignalPayload): Promise<void> {
+    return this.enqueue(async (pc) => {
+      if (msg.description) await this.handleDescription(pc, msg.description);
+      else if (msg.candidate) await this.handleCandidate(pc, msg.candidate);
+    });
+  }
+
+  /** Closes the connection and resets everything for the next call. */
+  close(): void {
+    const pc = this.pc;
+    this.pc = null; // every handler checks `this.pc !== pc`, so late events are ignored
+    if (pc) {
+      rtcLog('🛑', '[pc] closing RTCPeerConnection');
+      this.dataChannel()?.close();
+      pc.close();
+    }
+    this.pendingCandidates = [];
+    this.work = Promise.resolve();
+    this.isOfferer = false;
+    this.iceRestarted = false;
+    this.remoteStream.set(null);
+    this.dataChannel.set(null);
+    this.connectionState.set('new');
+    this.iceConnectionState.set('new');
+    this.signalingState.set('stable');
+  }
+
+  private async handleDescription(pc: RTCPeerConnection, description: RTCSessionDescriptionInit): Promise<void> {
+    rtcLog('📥', `[pc] received ${description.type}`);
+    // Apply what the other side described.
+    await pc.setRemoteDescription(description);
+    // Now candidates can be applied: first the ones that arrived too early.
+    await this.flushPendingCandidates(pc);
+
+    if (description.type === 'offer') {
+      // Callee: answer with what WE will send/receive, apply it, send it back.
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      rtcLog('📤', '[pc] sending answer');
+      this.signaling.sendSignal({ description: { type: answer.type, sdp: answer.sdp } });
+    }
+  }
+
+  /**
+   * ⚠️ Common beginner bug: candidates often arrive BEFORE the offer/answer has
+   * been applied (they travel independently through the server). Calling
+   * `addIceCandidate` without a remote description throws InvalidStateError
+   * and the candidate is lost, sometimes the only one that would have worked.
+   * So we park early candidates and apply them right after setRemoteDescription.
+   */
+  private async handleCandidate(pc: RTCPeerConnection, candidate: RTCIceCandidateInit): Promise<void> {
+    if (!pc.remoteDescription) {
+      rtcLog('⏳', '[pc] ICE candidate arrived early: queued until the remote description is set');
+      this.pendingCandidates.push(candidate);
+      return;
+    }
+    rtcLog('🧊', `[pc] adding remote ICE candidate (${candidateType(candidate.candidate)})`);
+    await pc.addIceCandidate(candidate);
+  }
+
+  private async flushPendingCandidates(pc: RTCPeerConnection): Promise<void> {
+    const queued = this.pendingCandidates;
+    this.pendingCandidates = [];
+    if (queued.length) rtcLog('🧊', `[pc] applying ${queued.length} queued ICE candidate(s)`);
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(candidate);
+      } catch (err) {
+        console.warn('Could not add queued ICE candidate', err);
+      }
+    }
+  }
+
+  /**
+   * ICE "failed" = no network path works any more (e.g. Wi-Fi → mobile data).
+   * `restartIce()` gathers fresh candidates; a new offer carries them over.
+   * Only the offerer does this, so both sides never send offers at the same
+   * time ("glare"). Once per connection, to avoid an endless loop.
+   */
+  private restartIceOnce(pc: RTCPeerConnection): void {
+    if (!this.isOfferer || this.iceRestarted) return;
+    this.iceRestarted = true;
+    rtcLog('🔁', '[pc] ICE failed: restarting ICE and renegotiating');
+    pc.restartIce();
+    void this.makeOffer();
+  }
+
+  /** Runs `task` after every earlier one, on the current connection only. */
+  private enqueue(task: (pc: RTCPeerConnection) => Promise<void>): Promise<void> {
+    const pc = this.pc;
+    if (!pc) return Promise.resolve();
+    const next = this.work.then(async () => {
+      if (this.pc !== pc) return; // closed in the meantime
+      try {
+        await task(pc);
+      } catch (err) {
+        console.error('WebRTC negotiation step failed', err);
+      }
+    });
+    this.work = next;
+    return next;
+  }
+}
+
+/** "candidate:… typ host …" → "host" (host = LAN, srflx = public via STUN, relay = TURN). */
+function candidateType(candidate: string | undefined): string {
+  return candidate?.match(/ typ (\w+)/)?.[1] ?? 'unknown';
+}
