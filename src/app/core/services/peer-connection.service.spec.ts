@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { PeerConnectionService, RTC_CONFIG } from './peer-connection.service';
+import { PeerConnectionService, RTC_CONFIG, STATS_INTERVAL_MS } from './peer-connection.service';
 import { SignalingService } from './signaling.service';
 
 /** Records every call so tests can check the order of WebRTC steps. */
@@ -39,6 +39,7 @@ class FakeRTCPeerConnection {
     this.calls.push(`addIceCandidate:${c.candidate}`);
   });
   readonly restartIce = vi.fn(() => this.calls.push('restartIce'));
+  readonly getStats = vi.fn(async () => new Map([['CP1', { id: 'CP1', type: 'candidate-pair', timestamp: 1, nominated: true, state: 'succeeded', currentRoundTripTime: 0.05 }]]));
   readonly close = vi.fn(() => this.calls.push('close'));
   readonly channel = { label: 'chat', close: vi.fn() };
 
@@ -266,6 +267,30 @@ describe('PeerConnectionService', () => {
     expect(await service.replaceVideoTrack({ kind: 'video' } as MediaStreamTrack)).toBe(false);
     service.create(fakeStream(['audio']));
     expect(await service.replaceVideoTrack({ kind: 'video' } as MediaStreamTrack)).toBe(false);
+  });
+
+  it('polls getStats every 2 s while connected, and stops when the call closes', async () => {
+    vi.useFakeTimers();
+    service.create(fakeStream());
+    TestBed.tick();
+    expect(pc().getStats).not.toHaveBeenCalled(); // not connected yet
+
+    pc().connectionState = 'connected';
+    pc().onconnectionstatechange!();
+    TestBed.tick();
+    expect(pc().getStats).toHaveBeenCalledTimes(1); // right away
+    await vi.waitFor(() => expect(service.stats()?.roundTripTimeMs).toBe(50));
+
+    vi.advanceTimersByTime(STATS_INTERVAL_MS * 2);
+    expect(pc().getStats).toHaveBeenCalledTimes(3);
+
+    const closed = pc();
+    service.close();
+    TestBed.tick();
+    vi.advanceTimersByTime(STATS_INTERVAL_MS * 3);
+    expect(closed.getStats).toHaveBeenCalledTimes(3);
+    expect(service.stats()).toBeNull();
+    vi.useRealTimers();
   });
 
   it('create() replaces an existing connection with a fresh one', () => {

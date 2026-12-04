@@ -1,6 +1,7 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { effect, inject, Injectable, signal } from '@angular/core';
 import type { SignalPayload } from '../models/signal-message';
 import { rtcLog } from '../utils/rtc-log';
+import { CallStats, summarizeStats } from '../utils/rtc-stats.util';
 import { SignalingService } from './signaling.service';
 
 /**
@@ -13,6 +14,9 @@ import { SignalingService } from './signaling.service';
 export const RTC_CONFIG: RTCConfiguration = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 };
+
+/** How often the debug numbers refresh while connected (spec §7.2). */
+export const STATS_INTERVAL_MS = 2000;
 
 /**
  * Owns the RTCPeerConnection: the browser object that negotiates and carries
@@ -42,6 +46,8 @@ export class PeerConnectionService {
   readonly signalingState = signal<RTCSignalingState>('stable');
   /** The `chat` data channel (used from Milestone 7). */
   readonly dataChannel = signal<RTCDataChannel | null>(null);
+  /** RTT, bitrate, candidate type… refreshed every 2 s while connected. */
+  readonly stats = signal<CallStats | null>(null);
 
   private pc: RTCPeerConnection | null = null;
   /** ICE candidates that arrived before the remote description. See `handleCandidate`. */
@@ -50,6 +56,17 @@ export class PeerConnectionService {
   private work: Promise<void> = Promise.resolve();
   private isOfferer = false;
   private iceRestarted = false;
+
+  constructor() {
+    // Sample getStats() while (and only while) media is flowing.
+    effect((onCleanup) => {
+      const pc = this.pc;
+      if (this.connectionState() !== 'connected' || !pc) return;
+      void this.sampleStats(pc);
+      const timer = setInterval(() => void this.sampleStats(pc), STATS_INTERVAL_MS);
+      onCleanup(() => clearInterval(timer));
+    });
+  }
 
   get hasConnection(): boolean {
     return this.pc !== null;
@@ -197,6 +214,7 @@ export class PeerConnectionService {
     this.iceRestarted = false;
     this.remoteStream.set(null);
     this.dataChannel.set(null);
+    this.stats.set(null);
     this.connectionState.set('new');
     this.iceConnectionState.set('new');
     this.signalingState.set('stable');
@@ -260,6 +278,16 @@ export class PeerConnectionService {
     rtcLog('🔁', '[pc] ICE failed: restarting ICE and renegotiating');
     pc.restartIce();
     void this.makeOffer();
+  }
+
+  private async sampleStats(pc: RTCPeerConnection): Promise<void> {
+    try {
+      const report = await pc.getStats();
+      if (this.pc !== pc) return; // closed meanwhile
+      this.stats.set(summarizeStats(report, this.stats()));
+    } catch (err) {
+      console.warn('getStats failed', err);
+    }
   }
 
   /** Runs `task` after every earlier one, on the current connection only. */
