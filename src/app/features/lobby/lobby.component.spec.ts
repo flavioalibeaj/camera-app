@@ -102,6 +102,19 @@ describe('LobbyComponent', () => {
     expect(navigate).toHaveBeenCalledWith(['/room', 'abc-defg-hij']);
   });
 
+  it('pre-fills the code from ?code= so rejoining is one click', async () => {
+    localStorage.setItem(NAME_STORAGE_KEY, 'Bob');
+    fixture = TestBed.createComponent(LobbyComponent);
+    fixture.componentRef.setInput('code', 'abc-defg-hij');
+    loader = TestbedHarnessEnvironment.loader(fixture);
+    fixture.detectChanges();
+
+    expect(await (await codeInput()).getValue()).toBe('abc-defg-hij');
+    expect(await (await joinButton()).isDisabled()).toBe(false);
+    await (await joinButton()).click();
+    expect(navigate).toHaveBeenCalledWith(['/room', 'abc-defg-hij']);
+  });
+
   it('shows an error and stays put for an invalid code', async () => {
     localStorage.setItem(NAME_STORAGE_KEY, 'Bob');
     create();
