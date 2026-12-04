@@ -1,0 +1,247 @@
+import { TestBed } from '@angular/core/testing';
+import { PeerConnectionService, RTC_CONFIG } from './peer-connection.service';
+import { SignalingService } from './signaling.service';
+
+/** Records every call so tests can check the order of WebRTC steps. */
+class FakeRTCPeerConnection {
+  static instances: FakeRTCPeerConnection[] = [];
+  readonly calls: string[] = [];
+
+  localDescription: RTCSessionDescriptionInit | null = null;
+  remoteDescription: RTCSessionDescriptionInit | null = null;
+  signalingState: RTCSignalingState = 'stable';
+  iceConnectionState: RTCIceConnectionState = 'new';
+  connectionState: RTCPeerConnectionState = 'new';
+
+  onicecandidate: ((e: { candidate: unknown }) => void) | null = null;
+  ontrack: ((e: { track: { kind: string }; streams: MediaStream[] }) => void) | null = null;
+  onsignalingstatechange: (() => void) | null = null;
+  oniceconnectionstatechange: (() => void) | null = null;
+  onconnectionstatechange: (() => void) | null = null;
+  ondatachannel: ((e: { channel: unknown }) => void) | null = null;
+
+  readonly addTrack = vi.fn((track: { kind: string }) => this.calls.push(`addTrack:${track.kind}`));
+  readonly addIceCandidate = vi.fn(async (c: RTCIceCandidateInit) => {
+    if (!this.remoteDescription) throw new Error('InvalidStateError: no remote description');
+    this.calls.push(`addIceCandidate:${c.candidate}`);
+  });
+  readonly restartIce = vi.fn(() => this.calls.push('restartIce'));
+  readonly close = vi.fn(() => this.calls.push('close'));
+  readonly channel = { label: 'chat', close: vi.fn() };
+
+  constructor(public config: RTCConfiguration) {
+    FakeRTCPeerConnection.instances.push(this);
+  }
+
+  createDataChannel(label: string) {
+    this.calls.push(`createDataChannel:${label}`);
+    return this.channel;
+  }
+  async createOffer() {
+    this.calls.push('createOffer');
+    return { type: 'offer' as const, sdp: 'offer-sdp' };
+  }
+  async createAnswer() {
+    this.calls.push('createAnswer');
+    return { type: 'answer' as const, sdp: 'answer-sdp' };
+  }
+  async setLocalDescription(d: RTCSessionDescriptionInit) {
+    this.calls.push(`setLocalDescription:${d.type}`);
+    this.localDescription = d;
+  }
+  async setRemoteDescription(d: RTCSessionDescriptionInit) {
+    this.calls.push(`setRemoteDescription:${d.type}`);
+    this.remoteDescription = d;
+  }
+}
+
+function fakeStream(kinds = ['audio', 'video']): MediaStream {
+  const tracks = kinds.map((kind) => ({ kind }));
+  return { getTracks: () => tracks } as unknown as MediaStream;
+}
+
+const candidate = (n: number): RTCIceCandidateInit => ({
+  candidate: `candidate:${n} 1 udp 2122260223 192.168.1.${n} 5000${n} typ host`,
+  sdpMid: '0',
+  sdpMLineIndex: 0,
+});
+
+describe('PeerConnectionService', () => {
+  let service: PeerConnectionService;
+  let sendSignal: ReturnType<typeof vi.fn>;
+  const pc = () => FakeRTCPeerConnection.instances.at(-1)!;
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    FakeRTCPeerConnection.instances = [];
+    vi.stubGlobal('RTCPeerConnection', FakeRTCPeerConnection);
+    sendSignal = vi.fn();
+    TestBed.configureTestingModule({
+      providers: [{ provide: SignalingService, useValue: { sendSignal } }],
+    });
+    service = TestBed.inject(PeerConnectionService);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('create() uses the STUN config and adds every local track', () => {
+    service.create(fakeStream());
+
+    expect(pc().config).toBe(RTC_CONFIG);
+    expect(RTC_CONFIG.iceServers?.[0].urls).toBe('stun:stun.l.google.com:19302');
+    expect(pc().calls).toEqual(['addTrack:audio', 'addTrack:video']);
+    expect(service.hasConnection).toBe(true);
+  });
+
+  it('the initiator creates the chat channel, then an offer, and sends it', async () => {
+    service.create(fakeStream());
+    await service.makeOffer();
+
+    expect(pc().calls.slice(2)).toEqual(['createDataChannel:chat', 'createOffer', 'setLocalDescription:offer']);
+    expect(sendSignal).toHaveBeenCalledWith({ description: { type: 'offer', sdp: 'offer-sdp' } });
+    expect(service.dataChannel()).toBe(pc().channel);
+  });
+
+  it('the callee answers an offer', async () => {
+    service.create(fakeStream());
+    await service.handleSignal({ description: { type: 'offer', sdp: 'remote-offer' } });
+
+    expect(pc().calls.slice(2)).toEqual(['setRemoteDescription:offer', 'createAnswer', 'setLocalDescription:answer']);
+    expect(sendSignal).toHaveBeenCalledWith({ description: { type: 'answer', sdp: 'answer-sdp' } });
+  });
+
+  it('the offerer applies the answer without answering back', async () => {
+    service.create(fakeStream());
+    await service.makeOffer();
+    sendSignal.mockClear();
+
+    await service.handleSignal({ description: { type: 'answer', sdp: 'remote-answer' } });
+    expect(pc().calls.at(-1)).toBe('setRemoteDescription:answer');
+    expect(sendSignal).not.toHaveBeenCalled();
+  });
+
+  it('queues ICE candidates that arrive before the remote description, then applies them', async () => {
+    service.create(fakeStream());
+
+    // Candidates overtake the offer: without the queue, addIceCandidate would throw.
+    await service.handleSignal({ candidate: candidate(1) });
+    await service.handleSignal({ candidate: candidate(2) });
+    expect(pc().addIceCandidate).not.toHaveBeenCalled();
+
+    await service.handleSignal({ description: { type: 'offer', sdp: 'remote-offer' } });
+    expect(pc().calls.slice(2, 5)).toEqual([
+      'setRemoteDescription:offer',
+      `addIceCandidate:${candidate(1).candidate}`,
+      `addIceCandidate:${candidate(2).candidate}`,
+    ]);
+
+    // Later candidates are applied right away.
+    await service.handleSignal({ candidate: candidate(3) });
+    expect(pc().calls.at(-1)).toBe(`addIceCandidate:${candidate(3).candidate}`);
+  });
+
+  it('processes signals in order even when not awaited', async () => {
+    service.create(fakeStream());
+    void service.handleSignal({ candidate: candidate(1) });
+    const last = service.handleSignal({ description: { type: 'offer', sdp: 'remote-offer' } });
+    await last;
+
+    expect(pc().addIceCandidate).toHaveBeenCalledTimes(1);
+    expect(pc().calls).toContain(`addIceCandidate:${candidate(1).candidate}`);
+  });
+
+  it('sends each local ICE candidate through signaling', () => {
+    service.create(fakeStream());
+    const json = candidate(7);
+    pc().onicecandidate?.({ candidate: { candidate: json.candidate, toJSON: () => json } });
+    pc().onicecandidate?.({ candidate: null }); // "gathering complete": nothing to send
+
+    expect(sendSignal).toHaveBeenCalledTimes(1);
+    expect(sendSignal).toHaveBeenCalledWith({ candidate: json });
+  });
+
+  it('ontrack exposes the remote stream', () => {
+    service.create(fakeStream());
+    const remote = { id: 'remote' } as unknown as MediaStream;
+    pc().ontrack?.({ track: { kind: 'video' }, streams: [remote] });
+
+    expect(service.remoteStream()).toBe(remote);
+  });
+
+  it('mirrors the three state machines into signals', () => {
+    service.create(fakeStream());
+    pc().connectionState = 'connected';
+    pc().onconnectionstatechange?.();
+    pc().iceConnectionState = 'checking';
+    pc().oniceconnectionstatechange?.();
+    pc().signalingState = 'have-local-offer';
+    pc().onsignalingstatechange?.();
+
+    expect(service.connectionState()).toBe('connected');
+    expect(service.iceConnectionState()).toBe('checking');
+    expect(service.signalingState()).toBe('have-local-offer');
+  });
+
+  it('the callee receives the data channel', () => {
+    service.create(fakeStream());
+    const channel = { label: 'chat' };
+    pc().ondatachannel?.({ channel });
+
+    expect(service.dataChannel()).toBe(channel);
+  });
+
+  it('on ICE failure the offerer restarts ICE and re-offers, once', async () => {
+    service.create(fakeStream());
+    await service.makeOffer();
+    sendSignal.mockClear();
+
+    pc().iceConnectionState = 'failed';
+    pc().oniceconnectionstatechange?.();
+    pc().oniceconnectionstatechange?.(); // a second "failed" must not loop
+    await vi.waitFor(() => expect(sendSignal).toHaveBeenCalledWith({ description: { type: 'offer', sdp: 'offer-sdp' } }));
+    expect(pc().restartIce).toHaveBeenCalledTimes(1);
+    expect(sendSignal).toHaveBeenCalledTimes(1);
+  });
+
+  it('the answerer does not restart ICE (avoids both sides offering at once)', () => {
+    service.create(fakeStream());
+    pc().iceConnectionState = 'failed';
+    pc().oniceconnectionstatechange?.();
+
+    expect(pc().restartIce).not.toHaveBeenCalled();
+  });
+
+  it('close() closes the channel and pc, resets the signals, and ignores late events', async () => {
+    service.create(fakeStream());
+    await service.makeOffer();
+    pc().ontrack?.({ track: { kind: 'video' }, streams: [{} as MediaStream] });
+    pc().connectionState = 'connected';
+    pc().onconnectionstatechange?.();
+    const old = pc();
+
+    service.close();
+
+    expect(old.channel.close).toHaveBeenCalled();
+    expect(old.close).toHaveBeenCalled();
+    expect(service.hasConnection).toBe(false);
+    expect(service.remoteStream()).toBeNull();
+    expect(service.dataChannel()).toBeNull();
+    expect(service.connectionState()).toBe('new');
+
+    old.connectionState = 'failed';
+    old.onconnectionstatechange?.(); // a late event from the closed pc
+    expect(service.connectionState()).toBe('new');
+  });
+
+  it('create() replaces an existing connection with a fresh one', () => {
+    service.create(fakeStream());
+    const first = pc();
+    service.create(fakeStream());
+
+    expect(first.close).toHaveBeenCalled();
+    expect(FakeRTCPeerConnection.instances).toHaveLength(2);
+  });
+});
