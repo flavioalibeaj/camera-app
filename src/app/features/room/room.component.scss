@@ -36,9 +36,33 @@
     object-fit: cover; // phone: fill the screen
   }
 
+  &.screen {
+    object-fit: contain; // the other person shares a screen: show all of it
+  }
+
   &.hidden {
     visibility: hidden;
   }
+}
+
+.cam-off {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  font: var(--mat-sys-title-medium);
+  text-align: center;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: var(--mat-sys-primary);
+  color: var(--mat-sys-on-primary);
+  font: var(--mat-sys-display-small);
 }
 
 .center {
@@ -77,6 +101,19 @@
   border-radius: 16px;
   background: rgb(0 0 0 / 55%);
   font: var(--mat-sys-label-large);
+}
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pill-icon {
+  font-size: 20px;
+  width: 20px;
+  height: 20px;
+  color: var(--mat-sys-error);
 }
 
 .banner {

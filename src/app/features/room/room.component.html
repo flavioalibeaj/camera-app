@@ -20,7 +20,7 @@
         The REMOTE video is NOT muted: we want to hear the other person.
         It stays in the DOM (hidden) so the stream can start before it's shown.
       -->
-      <video #remote class="remote" [class.hidden]="!showRemote()" autoplay playsinline aria-label="The other person's video"></video>
+      <video #remote class="remote" [class.hidden]="!showRemote()" [class.screen]="remoteSharing()" autoplay playsinline aria-label="The other person's video"></video>
 
       @if (!roomId()) {
         <mat-card appearance="outlined" class="center card" role="alert">
@@ -78,8 +78,22 @@
       }
 
       @if (live()) {
-        @if (call.peerName() && call.state() === 'in-call') {
-          <div class="pill">{{ call.peerName() }}</div>
+        <!-- What the other person told us over the data channel: { mic, cam, screen }. -->
+        @if (call.state() === 'in-call' && (call.peerName() || remoteMicOff())) {
+          <div class="pill">
+            @if (remoteMicOff()) {
+              <mat-icon class="pill-icon" role="img" [attr.aria-label]="peerLabel() + ' is muted'">mic_off</mat-icon>
+            }
+            {{ call.peerName() }}
+          </div>
+        }
+
+        @if (remoteCamOff()) {
+          <!-- Without this you'd just see black and wonder if the call froze. -->
+          <div class="center cam-off" role="status">
+            <div class="avatar" aria-hidden="true">{{ peerInitial() }}</div>
+            <span>{{ peerLabel() }} turned the camera off</span>
+          </div>
         }
 
         @if (needsClick()) {

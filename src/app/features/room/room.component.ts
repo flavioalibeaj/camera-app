@@ -81,6 +81,15 @@ export class RoomComponent implements OnInit {
   protected readonly live = computed(() => LIVE_STATES.has(this.call.state()));
   protected readonly showRemote = computed(() => ['in-call', 'reconnecting'].includes(this.call.state()));
   protected readonly peerLabel = computed(() => this.call.peerName() ?? 'The other person');
+  protected readonly peerInitial = computed(() => (this.call.peerName()?.trim()[0] ?? '?').toUpperCase());
+  /** The other person's state, sent over the data channel (null until they tell us). */
+  protected readonly remoteMicOff = computed(() => this.chat.remoteState()?.mic === false);
+  protected readonly remoteCamOff = computed(() => {
+    const remote = this.chat.remoteState();
+    return this.showRemote() && remote?.cam === false && !remote.screen;
+  });
+  /** A shared screen must never be cropped: show it whole, even on a phone. */
+  protected readonly remoteSharing = computed(() => this.chat.remoteState()?.screen === true);
   protected readonly needsClick = signal(false);
   protected readonly controlsVisible = signal(true);
 

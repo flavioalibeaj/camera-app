@@ -158,6 +158,46 @@ describe('RoomComponent', () => {
     expect(q('mat-sidenav app-chat-panel')).toBeTruthy();
   });
 
+  describe("the other person's state (from the data channel)", () => {
+    beforeEach(() => {
+      create();
+      call.peerName.set('Bob');
+      setState('in-call');
+    });
+
+    function remote(state: RemoteMediaState | null): void {
+      chat.remoteState.set(state);
+      fixture.detectChanges();
+    }
+
+    it('nothing is shown until they tell us', () => {
+      expect(q('[aria-label="Bob is muted"]')).toBeNull();
+      expect(q('.cam-off')).toBeNull();
+    });
+
+    it('shows a mic-off icon when they are muted', () => {
+      remote({ mic: false, cam: true, screen: false });
+      expect(q('.pill [aria-label="Bob is muted"]')?.textContent).toContain('mic_off');
+
+      remote({ mic: true, cam: true, screen: false });
+      expect(q('[aria-label="Bob is muted"]')).toBeNull();
+    });
+
+    it('shows their initial instead of a black picture when their camera is off', () => {
+      remote({ mic: true, cam: false, screen: false });
+      expect(q('.cam-off')?.textContent).toContain('Bob turned the camera off');
+      expect(q('.cam-off .avatar')?.textContent?.trim()).toBe('B');
+    });
+
+    it('shows a shared screen whole (contain), never cropped', () => {
+      expect(q('video.remote')?.classList).not.toContain('screen');
+      remote({ mic: true, cam: false, screen: true });
+
+      expect(q('video.remote')?.classList).toContain('screen');
+      expect(q('.cam-off')).toBeNull(); // the screen IS their video
+    });
+  });
+
   it('shows who left, then the waiting card again', () => {
     create();
     call.peerName.set('Bob');
