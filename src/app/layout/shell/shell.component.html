@@ -1,0 +1,88 @@
+<div class="shell">
+  <mat-toolbar class="toolbar">
+    <span class="title">Camera</span>
+
+    @if (storage.usage(); as usage) {
+      <div
+        class="usage"
+        tabindex="0"
+        role="img"
+        [attr.aria-label]="'Storage: ' + usageLabel()"
+        [matTooltip]="usageLabel()"
+      >
+        <mat-progress-bar mode="determinate" [value]="usage.percent" />
+      </div>
+    }
+
+    <span class="spacer"></span>
+
+    <button
+      mat-icon-button
+      (click)="theme.toggle()"
+      [attr.aria-label]="theme.effective() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+      [matTooltip]="theme.effective() === 'dark' ? 'Light theme' : 'Dark theme'"
+    >
+      <mat-icon>{{ theme.effective() === 'dark' ? 'light_mode' : 'dark_mode' }}</mat-icon>
+    </button>
+    <button mat-icon-button [matMenuTriggerFor]="themeMenu" aria-label="More options" matTooltip="More options">
+      <mat-icon>more_vert</mat-icon>
+    </button>
+    <mat-menu #themeMenu="matMenu" xPosition="before">
+      @for (option of themeOptions; track option.mode) {
+        <button
+          mat-menu-item
+          role="menuitemradio"
+          [attr.aria-checked]="theme.mode() === option.mode"
+          (click)="theme.setMode(option.mode)"
+        >
+          <mat-icon>{{ theme.mode() === option.mode ? 'check' : option.icon }}</mat-icon>
+          <span>{{ option.label }}</span>
+        </button>
+      }
+    </mat-menu>
+  </mat-toolbar>
+
+  <mat-sidenav-container class="container">
+    <mat-sidenav class="sidenav" mode="side" [opened]="!isHandset()" [disableClose]="true">
+      <mat-nav-list aria-label="Main">
+        @for (link of links; track link.path) {
+          <a
+            mat-list-item
+            [routerLink]="link.path"
+            routerLinkActive
+            #rla="routerLinkActive"
+            [activated]="rla.isActive"
+            [attr.aria-current]="rla.isActive ? 'page' : null"
+          >
+            <mat-icon matListItemIcon>{{ link.icon }}</mat-icon>
+            <span matListItemTitle>{{ link.label }}</span>
+          </a>
+        }
+      </mat-nav-list>
+    </mat-sidenav>
+
+    <mat-sidenav-content class="content">
+      <router-outlet />
+    </mat-sidenav-content>
+  </mat-sidenav-container>
+
+  @if (isHandset()) {
+    <nav class="bottom-nav" aria-label="Main">
+      @for (link of links; track link.path) {
+        <a
+          mat-button
+          class="bottom-nav-item"
+          [routerLink]="link.path"
+          routerLinkActive="active"
+          #rla="routerLinkActive"
+          [attr.aria-current]="rla.isActive ? 'page' : null"
+        >
+          <span class="bottom-nav-inner">
+            <span class="indicator"><mat-icon>{{ link.icon }}</mat-icon></span>
+            <span class="label">{{ link.label }}</span>
+          </span>
+        </a>
+      }
+    </nav>
+  }
+</div>

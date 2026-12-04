@@ -1,0 +1,100 @@
+:host {
+  display: block;
+  height: 100dvh;
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.toolbar {
+  flex: none;
+  gap: 8px;
+  background: var(--mat-sys-surface-container);
+  color: var(--mat-sys-on-surface);
+}
+
+.title {
+  font: var(--mat-sys-title-large);
+}
+
+.usage {
+  width: clamp(48px, 18vw, 140px);
+  padding: 20px 0;
+  cursor: default;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.container {
+  flex: 1;
+  min-height: 0;
+  background: transparent;
+}
+
+.sidenav {
+  width: 220px;
+  border-right: 1px solid var(--mat-sys-outline-variant);
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  // Routed components set `:host { flex: 1; min-height: 0 }` themselves.
+}
+
+.bottom-nav {
+  flex: none;
+  display: flex;
+  justify-content: space-around;
+  padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
+  background: var(--mat-sys-surface-container);
+  border-top: 1px solid var(--mat-sys-outline-variant);
+}
+
+.bottom-nav-item {
+  flex: 1;
+  max-width: 168px;
+  height: 64px;
+  border-radius: 16px;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.bottom-nav-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 32px;
+  border-radius: 16px;
+  transition: background-color 150ms;
+}
+
+.label {
+  font: var(--mat-sys-label-medium);
+}
+
+.bottom-nav-item.active {
+  color: var(--mat-sys-on-surface);
+
+  .indicator {
+    background: var(--mat-sys-secondary-container);
+    color: var(--mat-sys-on-secondary-container);
+  }
+
+  .label {
+    font-weight: 700;
+  }
+}

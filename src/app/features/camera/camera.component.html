@@ -1,0 +1,122 @@
+@if (showCard()) {
+  <app-permission-card [error]="camera.error()" [permission]="camera.permission()" (retry)="retry()" />
+} @else {
+  <video
+    #preview
+    class="preview"
+    [class.mirrored]="mirrored()"
+    autoplay
+    playsinline
+    muted
+    aria-label="Camera preview"
+  ></video>
+
+  @if (camera.starting() && !camera.stream()) {
+    <div class="center-overlay">
+      <mat-progress-spinner mode="indeterminate" diameter="48" aria-label="Starting camera" />
+    </div>
+  }
+
+  <div class="top-bar">
+    <span class="top-spacer"></span>
+    @if (camera.isRecording()) {
+      <mat-chip-set class="rec-chip-set" aria-label="Recording time">
+        <mat-chip class="rec-chip" [disableRipple]="true" role="timer">
+          <span class="rec-dot" aria-hidden="true">●</span> {{ camera.recordingSeconds() | duration }}
+        </mat-chip>
+      </mat-chip-set>
+    }
+    <span class="top-spacer end">
+      <button
+        mat-icon-button
+        class="overlay-button"
+        [matMenuTriggerFor]="settingsMenu"
+        [disabled]="camera.isRecording()"
+        aria-label="Camera settings"
+        matTooltip="Camera settings"
+      >
+        <mat-icon>settings</mat-icon>
+      </button>
+    </span>
+  </div>
+
+  <mat-menu #settingsMenu="matMenu" xPosition="before">
+    <div class="settings" (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">
+      <div class="settings-title" id="resolution-label">Resolution</div>
+      <mat-radio-group
+        aria-labelledby="resolution-label"
+        class="radio-group"
+        [value]="camera.resolution()"
+        (change)="setResolution($event.value)"
+      >
+        @for (r of resolutions; track r) {
+          <mat-radio-button [value]="r">{{ r }}</mat-radio-button>
+        }
+      </mat-radio-group>
+    </div>
+  </mat-menu>
+
+  <div class="controls">
+    <mat-button-toggle-group
+      class="mode-toggle"
+      aria-label="Capture mode"
+      hideSingleSelectionIndicator
+      [value]="mode()"
+      [disabled]="camera.isRecording()"
+      (change)="setMode($event.value)"
+    >
+      <mat-button-toggle value="photo">Photo</mat-button-toggle>
+      <mat-button-toggle value="video">Video</mat-button-toggle>
+    </mat-button-toggle-group>
+
+    <div class="buttons">
+      <a
+        mat-mini-fab
+        class="side-fab thumb-fab"
+        routerLink="/gallery"
+        aria-label="Open gallery"
+        matTooltip="Gallery"
+      >
+        @if (lastItem()?.thumbnail; as thumb) {
+          <img class="thumb" [src]="thumb" alt="" />
+        } @else {
+          <mat-icon>photo_library</mat-icon>
+        }
+      </a>
+
+      <button
+        mat-fab
+        class="shutter"
+        [class.video]="mode() === 'video'"
+        [class.recording]="camera.isRecording()"
+        [disabled]="saving() || !camera.stream()"
+        [attr.aria-label]="shutterLabel()"
+        [matTooltip]="shutterLabel() + ' (Space)'"
+        (click)="shutter()"
+      >
+        <mat-icon class="shutter-icon">{{ shutterIcon() }}</mat-icon>
+      </button>
+
+      <button
+        mat-mini-fab
+        class="side-fab"
+        [disabled]="camera.isRecording() || camera.starting()"
+        aria-label="Switch camera"
+        matTooltip="Switch camera (F)"
+        (click)="flip()"
+      >
+        <mat-icon>cameraswitch</mat-icon>
+      </button>
+    </div>
+  </div>
+}
+
+@if (flash()) {
+  <div class="flash" aria-hidden="true"></div>
+}
+
+@if (saving()) {
+  <div class="center-overlay saving">
+    <mat-progress-spinner mode="indeterminate" diameter="56" aria-label="Saving" />
+  </div>
+}

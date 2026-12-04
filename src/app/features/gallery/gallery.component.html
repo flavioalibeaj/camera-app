@@ -1,0 +1,86 @@
+@if (counts().all === 0) {
+  <div class="empty">
+    <mat-icon class="empty-icon" aria-hidden="true">photo_library</mat-icon>
+    <p class="empty-text">No photos or videos yet</p>
+    <a mat-flat-button routerLink="/camera">
+      <mat-icon>photo_camera</mat-icon>
+      Open camera
+    </a>
+  </div>
+} @else {
+  @if (selecting()) {
+    <mat-toolbar class="selection-bar" role="toolbar" aria-label="Selection">
+      <button mat-icon-button (click)="toggleSelecting()" aria-label="Cancel selection" matTooltip="Cancel">
+        <mat-icon>close</mat-icon>
+      </button>
+      <span class="selected-count" aria-live="polite">{{ selected().size }} selected</span>
+      <span class="spacer"></span>
+      <button mat-flat-button class="delete-button" [disabled]="selected().size === 0" (click)="deleteSelected()">
+        <mat-icon>delete</mat-icon>
+        Delete
+      </button>
+    </mat-toolbar>
+  } @else {
+    <div class="header">
+      <mat-chip-listbox aria-label="Filter media" class="filters">
+        @for (f of filters(); track f.value) {
+          <mat-chip-option
+            [value]="f.value"
+            [selected]="filter() === f.value"
+            [selectable]="filter() !== f.value"
+            (selectionChange)="$event.selected && setFilter(f.value)"
+          >
+            {{ f.label }} ({{ f.count }})
+          </mat-chip-option>
+        }
+      </mat-chip-listbox>
+      <button mat-button class="select-toggle" (click)="toggleSelecting()">
+        <mat-icon>check_box</mat-icon>
+        Select
+      </button>
+    </div>
+  }
+
+  @if (visible().length === 0) {
+    <p class="filtered-empty">{{ filter() === 'photo' ? 'No photos yet' : 'No videos yet' }}</p>
+  }
+
+  <ul class="grid" role="list">
+    @for (item of visible(); track item.id; let i = $index) {
+      <li class="cell">
+        <mat-card
+          class="tile"
+          appearance="outlined"
+          [class.selected]="selected().has(item.id)"
+        >
+          <button
+            class="tile-button"
+            type="button"
+            [attr.aria-label]="tileLabel(item)"
+            [attr.aria-pressed]="selecting() ? selected().has(item.id) : null"
+            [matTooltip]="relativeDate(item.createdAt)"
+            (click)="onTile(item, i)"
+          >
+            @if (item.thumbnail) {
+              <img class="thumb" [src]="item.thumbnail" alt="" loading="lazy" decoding="async" />
+            } @else {
+              <mat-icon class="placeholder" aria-hidden="true">{{ item.type === 'photo' ? 'image' : 'movie' }}</mat-icon>
+            }
+            @if (item.type === 'video') {
+              <mat-icon class="play" aria-hidden="true">play_circle</mat-icon>
+              <span class="badge">{{ item.duration | duration }}</span>
+            }
+          </button>
+          @if (selecting()) {
+            <mat-checkbox
+              class="tile-check"
+              [checked]="selected().has(item.id)"
+              (change)="toggleSelected(item.id)"
+              [aria-label]="'Select ' + tileLabel(item)"
+            />
+          }
+        </mat-card>
+      </li>
+    }
+  </ul>
+}

@@ -1,59 +1,126 @@
-# CameraApp
+# Camera
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.0.
+An installable Angular PWA for taking photos and recording videos with your device camera. Everything is saved **only on this device**, in IndexedDB. There is no server, no account, and no upload.
 
-## Development server
+Built with Angular 22 (standalone components, signals, zoneless), Angular Material 3, `idb`, and `@angular/service-worker`.
 
-To start a local development server, run:
+## 1. Features
 
-```bash
-ng serve
-```
+- **Photo capture** at the camera's native resolution. Photos are saved as JPEG (quality 0.9).
+- **Video recording** with audio. The app falls back to video-only if no microphone is available. Format is WebM on Chromium/Firefox and MP4 on Safari.
+- **Front/rear camera switching.** The selfie preview is mirrored, but saved photos are not.
+- **720p / 1080p** resolution picker.
+- **Keyboard shortcuts:** <kbd>Space</kbd> = shutter, <kbd>F</kbd> = switch camera.
+- **Gallery:**
+  - Filter chips (All / Photos / Videos) with counts.
+  - Lazy-loaded thumbnails. The grid never loads full files.
+  - Video duration badges.
+  - Relative-date tooltips.
+- **Bulk select and delete**, with a confirmation dialog and a 5-second **Undo**.
+- **Full-screen viewer:**
+  - Previous/next by arrows, swipe, or <kbd>←</kbd> <kbd>→</kbd>.
+  - Download (`IMG_YYYYMMDD_HHmmss.jpg` / `VID_….webm|mp4`).
+  - Share, on devices that can share files.
+  - Delete.
+- **Storage meter** in the toolbar, plus a request for persistent storage on the first save.
+- **Themes:** light, dark, and follow-system.
+- **Layout:** bottom navigation on phones, side navigation on tablets and desktops.
+- **Offline:** installable PWA, and the gallery works offline.
+- **Accessibility:**
+  - Labelled icon buttons with tooltips.
+  - 48px touch targets and visible focus.
+  - Screen-reader announcements when recording starts and stops.
+  - Honors `prefers-reduced-motion`.
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+### Screenshots
 
-## Code scaffolding
+_Placeholder: add screenshots of the camera screen, gallery and viewer (light and dark) here._
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
-
-```bash
-ng generate component component-name
-```
-
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
-
-```bash
-ng generate --help
-```
-
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
+## 2. Setup
 
 ```bash
-ng test
+npm install
+npx ng serve
 ```
 
-## Running end-to-end tests
+Open <http://localhost:4200>. The browser treats `localhost` as a secure context, so the camera works there without HTTPS.
 
-For end-to-end (e2e) testing, run:
+Run the unit tests (Vitest + jsdom, `fake-indexeddb`, Material harnesses):
 
 ```bash
-ng e2e
+npx ng test --watch=false
 ```
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+## 3. Testing on a phone
 
-## Additional Resources
+Browsers only allow camera access on **HTTPS or `localhost`**. An address like `http://192.168.x.x` does not qualify. To serve over HTTPS on your local network:
 
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+```bash
+npx ng serve --ssl --host 0.0.0.0
+```
+
+1. Find your PC's LAN IP (`ipconfig` on Windows, `ip addr` / `ifconfig` on macOS and Linux).
+2. On the phone, connected to the same Wi-Fi, open `https://<PC-LAN-IP>:4200`.
+3. Accept the self-signed certificate warning. On Chrome, tap "Advanced" → "Proceed". On Safari, tap "Show Details" → "visit this website".
+4. Allow camera and microphone access when prompted.
+
+If the app shows "A secure connection is required", you opened it over plain HTTP.
+
+## 4. Production build
+
+```bash
+npx ng build
+```
+
+The output is in `dist/camera-app/browser`. Serve it over HTTPS, for example:
+
+```bash
+npx http-server dist/camera-app/browser -S -C cert.pem -K key.pem
+```
+
+The service worker (offline support and install prompt) only runs in the production build, served over HTTPS or from `localhost`. Your server also needs to fall back to `index.html` for deep links such as `/gallery`. With `http-server`, open the root URL. Configure the fallback on any other host.
+
+## 5. Browser notes
+
+- **Safari / iOS records MP4, not WebM.** The app picks the first format `MediaRecorder` supports from `video/webm;codecs=vp9,opus`, `video/webm;codecs=vp8,opus`, `video/webm`, `video/mp4`, and saves files with the matching extension.
+- **iOS may evict IndexedDB data** when the app is not installed to the home screen. Use Share → "Add to Home Screen" to keep your media.
+- **Sharing files with `navigator.share` works mainly on mobile browsers.** The Share button only appears when `navigator.canShare({ files })` returns true.
+- WebM files from `MediaRecorder` often report an unknown duration (`Infinity`). The app works around this when it builds the thumbnail, so the duration shown is correct.
+- Firefox does not support the `camera` permission query. The app then learns the permission state from the first `getUserMedia` call.
+
+## 6. Storage notes
+
+- Your photos and videos are stored **only in this browser, on this device**. They are not synced or backed up.
+- **Clearing site data** (or browsing data) for this site **deletes them all permanently**. Download anything you want to keep.
+- Browsers cap storage at a share of free disk space. The toolbar bar shows usage against that quota (hover or focus it for the numbers).
+- On the first save, the app asks the browser to make storage persistent (`navigator.storage.persist()`), so it's less likely to be evicted.
+
+## 7. Decisions
+
+These are choices made where the spec was silent, unclear, or didn't match the installed Angular version.
+
+1. **Project scaffold.** The workspace already existed (created with Angular CLI 22.3), so `ng new` was skipped. The other setup commands from the spec were run as written.
+2. **File names.** Angular 22 generates `app.ts` / `app.html`. These were replaced with the spec's `app.component.ts` naming, and the scaffold `app.spec.ts` was removed.
+3. **No `provideAnimationsAsync()`.** It is deprecated as of Angular 20.2. Angular Material 20+ no longer depends on `@angular/animations`, and `ng add @angular/material` did not install it. `provideZonelessChangeDetection()` is included (zoneless is the v22 default anyway).
+4. **Theme toggle and three modes.**
+   - The toolbar button switches to the opposite of the theme currently shown (light ↔ dark).
+   - The default mode is **System**. It can be selected again from the toolbar's ⋮ menu, which lists System / Light / Dark.
+   - Dark mode is a `.dark-theme` class plus `color-scheme: dark` on `<html>`. `mat.theme()` emits `light-dark()` tokens, so this one switch changes every Material and custom color.
+5. **Undo uses `restore(items)`.** `save()` creates a new id and thumbnail, so Undo can't use it to bring the originals back. Undo instead puts the original items back unchanged in one transaction. This method is not in the spec's API table.
+6. **Switching cameras on single-camera devices.** Before switching, `flip()` counts `videoinput` devices. With fewer than two, it changes nothing and the camera screen shows "No other camera available". If restarting with the other camera fails, the app switches back to the previous one.
+7. **Bottom navigation.** A `mat-icon-button` has no room for a label below the icon. The handset nav uses `mat-button` links styled as Material 3 navigation-bar items: an icon in an active indicator pill, a label underneath, and a 64px-tall touch target.
+8. **Resolution constraints.** 720p means 1280×720 and 1080p means 1920×1080, both passed as `ideal` values. This way cameras that can't reach them still start instead of throwing `OverconstrainedError`.
+9. **Audio fallback.** If `getUserMedia` with audio fails for any reason, the app retries once with video only, and the error from that retry is the one shown. This handles devices without a microphone (`NotFoundError`) and browsers where only the microphone is blocked.
+10. **Mirroring.** The preview is mirrored with CSS only when the active track reports (or was asked for) `facingMode: 'user'`. Captured frames are drawn from the raw video and are never mirrored, so saved photos are already un-mirrored.
+11. **Offline icons and fonts.** Material Symbols and Roboto come from Google Fonts. A `dataGroups` entry in `ngsw-config.json` (`performance` strategy) caches them, so icons still work offline after the first online visit.
+12. **Bundle budget.**
+    - The warning budget for the initial bundle was raised from 500 kB to **750 kB**. The shell's always-visible Material modules (sidenav, toolbar, menu, tooltip, progress bar) take the initial bundle to about 630 kB raw, about 138 kB over the wire.
+    - The 1 MB error budget is unchanged.
+    - The camera and gallery screens are lazy-loaded.
+13. **`ThumbnailService`** is `providedIn: 'root'`. `fromImage()` returns the data URL as the spec says. Photo width and height come from the video frame and are passed to `save()` as `meta`. Thumbnails are JPEG at quality 0.8, at most 320px. If thumbnail generation fails, the capture is still saved and the tile shows a placeholder icon.
+14. **Permission card visibility.** The card appears when there is a camera error, when permission is `denied` or `unsupported`, or when the camera is simply not running. A spinner shows while `getUserMedia` is pending. The "Grant access" button retries `start()`.
+15. **Recording when leaving.** If the page is hidden or you navigate away mid-recording, the recording is finished and saved first, and then the camera is released.
+16. **Keyboard shortcuts** are ignored while focus is on a button, a link, a form field, or inside a menu or dialog. This avoids double triggers, since Space already activates a focused button. Arrow keys in the viewer are ignored while a `<video>` has focus, so they still seek.
+17. **Data model additions.** `MediaMeta` (optional `save()` metadata) and `StorageUsage` types live next to `MediaItem`. `CameraService` also exposes `starting` and `hasAudio` signals and a `setResolution()` method.
+18. **`strict: true` and `strictTemplates: true`** are set explicitly in `tsconfig.json`.
+19. **Camera snackbars appear at the top.** At the default bottom-centre position they covered the mode toggle and shutter for several seconds after every capture. Gallery snackbars ("Deleted" / Undo) stay at the bottom.
