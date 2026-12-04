@@ -10,12 +10,10 @@ import { MatInputModule } from '@angular/material/input';
 import { Router } from '@angular/router';
 import { map } from 'rxjs';
 import { MediaService } from '../../core/services/media.service';
+import { MAX_NAME_LENGTH, readStoredName, storeName } from '../../core/utils/display-name.util';
 import { generateRoomId, parseRoomCode } from '../../core/utils/room-id.util';
 import { LocalPreviewComponent } from '../../shared/local-preview/local-preview.component';
 import { PermissionCardComponent } from '../../shared/permission-card/permission-card.component';
-
-export const NAME_STORAGE_KEY = 'video-chat:name';
-export const MAX_NAME_LENGTH = 30; // same limit as the signaling server
 
 /**
  * The "green room": check your camera and mic, pick a name, then start or
@@ -87,22 +85,10 @@ export class LobbyComponent implements OnInit {
 
   private enterRoom(roomId: string): void {
     if (this.name.invalid) return;
-    try {
-      localStorage.setItem(NAME_STORAGE_KEY, this.name.value.trim());
-    } catch {
-      /* storage disabled (private mode): the name just isn't remembered */
-    }
+    storeName(this.name.value);
     this.handingOff = true;
     void this.router.navigate(['/room', roomId]).then((ok) => {
       if (!ok) this.handingOff = false;
     });
-  }
-}
-
-function readStoredName(): string {
-  try {
-    return localStorage.getItem(NAME_STORAGE_KEY) ?? '';
-  } catch {
-    return '';
   }
 }

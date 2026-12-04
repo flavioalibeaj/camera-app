@@ -7,7 +7,8 @@ import { MatInputHarness } from '@angular/material/input/testing';
 import { provideRouter, Router } from '@angular/router';
 import { CameraError } from '../../core/services/camera.service';
 import { MediaService } from '../../core/services/media.service';
-import { LobbyComponent, NAME_STORAGE_KEY } from './lobby.component';
+import { NAME_STORAGE_KEY } from '../../core/utils/display-name.util';
+import { LobbyComponent } from './lobby.component';
 
 class FakeMediaService {
   localStream = signal<MediaStream | null>(null);
