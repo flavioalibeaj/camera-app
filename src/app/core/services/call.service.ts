@@ -1,5 +1,5 @@
 import { effect, inject, Injectable, signal, untracked } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Observable, Subject, Subscription } from 'rxjs';
 import type { JoinedPayload, PeerJoinedPayload, SignalPayload } from '../models/signal-message';
 import { rtcLog } from '../utils/rtc-log';
 import { MediaService } from './media.service';
@@ -17,6 +17,12 @@ export type CallState =
   | 'peer-left' // the other person just left (briefly, then back to 'waiting')
   | 'ended' // you hung up
   | 'error'; // camera/mic could not be started
+
+/** One-off events for snackbars ("Bob joined", "Bob left"). */
+export interface CallNotice {
+  kind: 'peer-joined' | 'peer-left';
+  name: string;
+}
 
 /** How long "Other person left" is shown before going back to "waiting". */
 export const PEER_LEFT_DELAY_MS = 3000;
@@ -39,6 +45,9 @@ export class CallService {
   readonly state = signal<CallState>('idle');
   readonly roomId = signal<string | null>(null);
   readonly peerName = signal<string | null>(null);
+
+  private readonly noticesSubject = new Subject<CallNotice>();
+  readonly notices$: Observable<CallNotice> = this.noticesSubject.asObservable();
 
   private subscriptions: Subscription | null = null;
   private peerLeftTimer: ReturnType<typeof setTimeout> | null = null;
@@ -108,6 +117,7 @@ export class CallService {
       // Someone is already here and will send us an offer: get ready to answer.
       this.peer.create(this.media.localStream());
       this.state.set('connecting');
+      if (p.peerName) this.noticesSubject.next({ kind: 'peer-joined', name: p.peerName });
     }
   }
 
@@ -117,6 +127,7 @@ export class CallService {
     // A fresh RTCPeerConnection for every new person (never reuse a closed one).
     this.peer.create(this.media.localStream());
     this.state.set('connecting');
+    this.noticesSubject.next({ kind: 'peer-joined', name: p.name });
     void this.peer.makeOffer();
   }
 
@@ -128,6 +139,8 @@ export class CallService {
 
   private onPeerLeft(): void {
     this.peer.close();
+    // `peerName` is kept until someone new arrives, so the UI can say "Bob left".
+    this.noticesSubject.next({ kind: 'peer-left', name: this.peerName() ?? 'The other person' });
     this.state.set('peer-left');
     this.clearPeerLeftTimer();
     // Show "left" briefly, then wait for them (or someone else) on the same link.

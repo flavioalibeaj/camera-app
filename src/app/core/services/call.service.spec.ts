@@ -178,6 +178,22 @@ describe('CallService', () => {
     expect(call.state()).toBe('ended');
   });
 
+  it('emits joined/left notices with the other person’s name', async () => {
+    const notices: string[] = [];
+    call.notices$.subscribe((n) => notices.push(`${n.kind}:${n.name}`));
+
+    await call.start('abc-defg-hij', 'Alice');
+    signaling.joined$.next({ roomId: 'abc-defg-hij', isInitiator: true }); // alone: no notice
+    signaling.peerJoined$.next({ name: 'Bob' });
+    signaling.peerLeft$.next();
+
+    await call.start('abc-defg-hij', 'Carol'); // second person: told who is already there
+    signaling.joined$.next({ roomId: 'abc-defg-hij', isInitiator: false, peerName: 'Alice' });
+
+    expect(notices).toEqual(['peer-joined:Bob', 'peer-left:Bob', 'peer-joined:Alice']);
+    call.hangUp();
+  });
+
   it('closing the tab sends leave', async () => {
     await call.start('abc-defg-hij', 'Alice');
     window.dispatchEvent(new Event('pagehide'));
