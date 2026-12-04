@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+/// <reference types="vitest/globals" />
 import { isSignalPayload, isValidJoin, isValidName, isValidRoomId } from './events.js';
 
 describe('isValidRoomId', () => {

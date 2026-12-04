@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+/// <reference types="vitest/globals" />
 import { MAX_ROOM_SIZE, RoomRegistry } from './rooms.js';
 
 describe('RoomRegistry', () => {

@@ -1,3 +1,4 @@
+/// <reference types="vitest/globals" />
 /**
  * End-to-end: a real server on a random port, and real Socket.IO clients,
  * exactly like browsers would connect (minus the WebRTC part).
@@ -5,7 +6,6 @@
 import { createServer, type Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { io as connect, type Socket } from 'socket.io-client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ClientToServerEvents, ServerToClientEvents, SignalPayload } from '../src/events.js';
 import { createSignalingServer, type SignalingServer } from '../src/signaling.js';
 
