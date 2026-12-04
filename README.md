@@ -188,6 +188,20 @@ Rules:
 
 The server prints `🚪 join … (1/2)`, then `(2/2)`, `🚫 full`, and two `🚶 leave` lines when the script exits.
 
+### The lobby and your local media
+
+`/call` is the "green room".
+- You see yourself, mirrored, with mic and camera toggles.
+- You pick a name, which is remembered in `localStorage`.
+- Then you click **New call**, or paste a code or link into **Join**.
+
+`MediaService` (`src/app/core/services/media.service.ts`) owns your camera and mic:
+- `start()` calls `getUserMedia` with `ideal` 1280×720 and echo cancellation plus noise suppression. If there's no microphone, it falls back to video only.
+- **Mute / camera off** set `track.enabled = false`. They don't call `track.stop()`. The track stays connected, so a live call never needs a new offer and answer. The other person just gets silence or black frames, and turning it back on is instant. That's also why the camera light stays on while the camera is "off".
+- `stopAll()` really releases the devices, and the light goes off.
+
+The stream is **handed over** from the lobby to the room, so you start the call muted if you muted in the lobby. Leaving the lobby for anywhere else releases the camera.
+
 ### Video chat decisions
 
 1. **One app, not a new repo.** The spec describes a fresh `video-chat/` repo with `client/` and `server/`. Instead, the video chat lives inside this camera app: the repo root *is* the client, and `server/` sits next to it. The spec's `npm --prefix client …` commands become plain `npm …` at the root, and `proxy.conf.json` is at the root.
@@ -195,11 +209,15 @@ The server prints `🚪 join … (1/2)`, then `(2/2)`, `🚫 full`, and two `�
 3. **`.gitignore` rules are unanchored** (`node_modules/`, `dist/`, `.angular/`, `coverage/`), so `server/node_modules` and `server/dist` are ignored too. `.env*`, `*.pem` and `*.key` are ignored as well.
 4. **Server TypeScript is pinned to `~6.0`**, the version the Angular client uses, instead of the brand-new 7.x line. Its `tsconfig.json` is hand-written and short, instead of the `tsc --init` boilerplate.
 5. **`--passWithNoTests`** was used on the server's test script during milestone 0 only. It was removed once the milestone 1 tests existed.
-6. **Planned for later milestones:**
-   - The call lobby will live at `/call` and rooms at `/room/:id`. `/` keeps redirecting to `/camera`.
-   - Call snapshots and recordings will reuse the existing `MediaStorageService` and gallery.
-   - The new call `MediaService` will reuse `mapCameraError` from `CameraService`.
+6. **Routes and reuse.**
+   - The call lobby is at `/call` (a **Call** nav link) and rooms are at `/room/:id`. `/` still redirects to `/camera`, so the camera stays the home page.
+   - The call `MediaService` reuses `mapCameraError` and the `CameraError` type from `CameraService`. It isn't called `MediaError`, because that name is already a built-in browser type.
+   - Call snapshots and recordings (milestone 9) will reuse the existing `MediaStorageService` and gallery.
 7. **Extra `server/src/signaling.ts`.** The spec lists only `index.ts`, `rooms.ts` and `events.ts`. The Socket.IO wiring sits in its own file so tests can start a fresh server on a random port (`listen(0)`) without running `index.ts`.
 8. **Who makes the offer.** The rule is "whoever receives `peer-joined` creates the offer", not "whoever got `isInitiator: true`". If A leaves and C arrives while B is still waiting, B is now the one waiting, so B offers. This makes rejoining with the same link work without special cases.
 9. **Joining again or switching rooms.** A socket that sends `join` for the room it's already in just gets `joined` again; nothing is counted twice and the peer is not notified. A socket that joins a different room leaves the old one first, which sends `peer-left` there.
 10. **`npm --prefix server run try-room`** (`server/scripts/try-room.cjs`) is a small manual-test script. It isn't in the spec. Its job is to let you watch the room rules from a terminal before the Angular client can connect (milestone 3).
+11. **Shared `LocalPreviewComponent`** (`src/app/shared/local-preview/`). It holds the video, the camera-off placeholder, and the mic and camera toggles. The lobby and the room both use it. The permission card moved to `src/app/shared/` for the same reason.
+12. **The lobby's stream is handed to the room.** A root-level `MediaService` holds the stream, so it survives the route change. The lobby calls `stopAll()` on destroy unless it is navigating to a room.
+13. **`flip()` and `startScreenShare()` arrive in milestone 6** together with `replaceTrack`. Until then, `MediaService` only covers start, mute, camera off, and stop.
+14. **Room codes accept a pasted link.** `parseRoomCode()` takes `abc-defg-hij` or `https://…/room/abc-defg-hij`, trims it, and lowercases it. Codes are generated with `crypto.getRandomValues`, in the `xxx-xxxx-xxx` format.
