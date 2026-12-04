@@ -108,6 +108,20 @@ describe('RoomComponent', () => {
     expect(q('video.remote')?.classList).not.toContain('hidden');
   });
 
+  it('shows "Starting your camera…" only before joining', () => {
+    create();
+    const starting = () => el().textContent?.includes('Starting your camera');
+
+    setState('getting-media');
+    expect(starting()).toBe(true);
+
+    // Every other state must NOT show it (regression: in-call used to fall into @default).
+    for (const state of ['waiting', 'connecting', 'in-call', 'reconnecting', 'peer-left', 'room-full', 'error', 'ended'] as const) {
+      setState(state);
+      expect(starting(), state).toBe(false);
+    }
+  });
+
   it('shows who left, then the waiting card again', () => {
     create();
     call.peerName.set('Bob');

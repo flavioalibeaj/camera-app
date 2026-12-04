@@ -1,5 +1,6 @@
 import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
 import { CdkDrag } from '@angular/cdk/drag-drop';
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -43,6 +44,7 @@ export const CONTROLS_HIDE_DELAY_MS = 3000;
   selector: 'app-room',
   imports: [
     CdkDrag,
+    NgTemplateOutlet,
     MatButtonModule,
     MatCardModule,
     MatIconModule,

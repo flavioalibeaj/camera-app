@@ -41,14 +41,23 @@
           <button mat-button (click)="backToLobby()">Back to lobby</button>
         </div>
       }
-      @case ('ended') {}
-      @default {
-        <div class="center message" role="status">
-          <mat-progress-spinner mode="indeterminate" diameter="40" />
-          <span>Starting your camera…</span>
-        </div>
+      <!-- Before join: waiting for camera/mic permission and getUserMedia(). -->
+      @case ('idle') {
+        <ng-container *ngTemplateOutlet="starting" />
       }
+      @case ('getting-media') {
+        <ng-container *ngTemplateOutlet="starting" />
+      }
+      <!-- in-call: the remote video says it all. ended: we're navigating away. -->
+      @case ('in-call') {}
+      @case ('ended') {}
     }
+    <ng-template #starting>
+      <div class="center message" role="status">
+        <mat-progress-spinner mode="indeterminate" diameter="40" />
+        <span>Starting your camera…</span>
+      </div>
+    </ng-template>
   }
 
   @if (live()) {
