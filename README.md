@@ -145,7 +145,7 @@ npm --prefix server install    # signaling server
 npm run dev                    # starts server + client together
 ```
 
-Then open <http://localhost:4200>. `npm run dev:https` does the same over HTTPS on your LAN, for phone testing.
+Then open <http://localhost:4200>. `npm run dev:https` does the same over HTTPS on your LAN, for phone testing. `npm run dev:turn` and `npm run dev:https:turn` add your own TURN server (see "STUN, TURN and the debug panel").
 
 Checks:
 
@@ -335,6 +335,50 @@ Two kinds of messages share the channel, so each one has a `type`:
 
 **The chat panel** is a `mat-sidenav` on the right: beside the video on desktop, over it at full width on a phone. **Enter** sends and **Shift+Enter** adds a new line. While the panel is closed, the chat button shows an unread badge; its label also says the count ("Open chat (2 unread)"), for screen readers. The message list is a `role="log"` live region, so new messages are announced.
 
+### STUN, TURN and the debug panel
+
+**The status chip** (top right during a call) shows *Connecting…*, *Connected*, *Poor connection* (round trip over 400 ms), or *Reconnecting…*. Click it to see **connection details**, read from `pc.getStats()` every 2 seconds while connected:
+
+| Line | Meaning |
+|---|---|
+| Path | The candidate types of the chosen pair: your side ↔ their side |
+| Round trip | Time for a packet to get there and back. Above ~400 ms, people start talking over each other. |
+| Bitrate | Kilobits per second received ↓ and sent ↑ (audio + video) |
+| Packets lost | Packets that never arrived since the call started |
+| Video received | The resolution and frame rate you're getting |
+
+**How `getStats()` works.** It returns a report of entries linked by ids: the `transport` names the `selectedCandidatePairId`, that `candidate-pair` points to a `local-candidate` and a `remote-candidate`, and each sent or received track has an `outbound-rtp` / `inbound-rtp` entry. The byte counters are running totals, so a bitrate is the difference between two samples. All of this is in `summarizeStats()` (`core/utils/rtc-stats.util.ts`).
+
+**Candidate types**, the "Path" line:
+- **host**: an address on your own network card. `host ↔ host` = the same LAN.
+- **srflx** (server-reflexive): your router's *public* address, as a **STUN** server saw it. Lets two homes connect directly.
+- **prflx** (peer-reflexive): an address found during the connectivity checks themselves.
+- **relay**: an address on a **TURN** server. All media goes *through* that server.
+
+**Why TURN.** Some networks make direct paths impossible: symmetric NATs (common on mobile carriers), corporate firewalls that only allow outgoing TCP/443, and guest Wi-Fi with client isolation. A TURN server relays the media instead. It costs the server's bandwidth, but it's still end-to-end encrypted (DTLS-SRTP): the relay forwards packets it cannot read. STUN alone is enough on most home networks, so TURN is optional here (spec §9).
+
+**Try it with a local coturn** (Docker). Replace `192.168.1.42` with your PC's LAN IP (`npm run dev:https` prints it):
+
+```bash
+docker run -d --name coturn -p 3478:3478 -p 3478:3478/udp -p 49160-49200:49160-49200/udp coturn/coturn -n --log-file=stdout --lt-cred-mech --fingerprint --realm=video-chat.local --user=demo:change-me --listening-port=3478 --min-port=49160 --max-port=49200 --external-ip=192.168.1.42
+```
+
+- `--lt-cred-mech --user=demo:change-me`: a username and password. Use your own.
+- `--min-port/--max-port`: the UDP ports used for relayed media. They are published with `-p` so other devices can reach them.
+- `--external-ip`: the address coturn puts in its *relay* candidates. Inside Docker it only knows its container address, which nothing outside can reach.
+
+Then:
+
+1. Copy `src/environments/environment.turn.example.ts` to **`src/environments/environment.turn.ts`**, and fill in `urls: 'turn:<your LAN IP>:3478'` plus the same username and password. This file is **git-ignored**.
+2. Run `npm run dev:turn` (or `npm run dev:https:turn` for your phone). The `turn` build configuration swaps `environment.ts` for your file (`fileReplacements` in `angular.json`).
+3. Start a call, open the details, and switch on **Force relay (TURN only)**. Within a few seconds the path becomes `relay ↔ …`, without hanging up.
+   - Force relay sets `iceTransportPolicy: 'relay'`, which keeps only TURN candidates. That's the honest test, because with a direct path available, ICE would never pick the relay.
+   - Mid-call, the switch calls `pc.setConfiguration()`, then `pc.restartIce()`, then sends a new offer.
+   - If the call never connects with it on, your TURN server isn't reachable. Check the ports, the firewall, and `--external-ip`.
+4. Stop it with `docker rm -f coturn`.
+
+**Credentials never go in git.** The committed `environment.ts` always has `turn: undefined`. A TURN password in a front-end bundle is readable by anyone who uses the app, so a long-lived password is only acceptable for local testing. Real deployments give each user **short-lived** credentials, minted by their own server (coturn's `--use-auth-secret` "TURN REST API"). The signaling server could hand them out when someone joins the room.
+
 ### Video call on your phone
 
 **Why HTTPS?** Browsers only allow the camera and microphone on a *secure context*: an `https://` page, or `http://localhost`. On the phone, `localhost` is the phone itself, so it must use your PC's LAN address (`192.168.x.x`). Over plain `http://`, that address is not secure, and `navigator.mediaDevices` doesn't even exist. The app's permission card says "A secure connection is required".
@@ -364,7 +408,7 @@ Two kinds of messages share the channel, so each one has a `type`:
 |---|---|
 | The phone can't load the page | Firewall (step 2), wrong IP (use the one printed for your Wi-Fi adapter), or the phone is on a *guest* Wi-Fi with "client isolation", which blocks device-to-device traffic |
 | "A secure connection is required" | You opened `http://`. Use `https://`. |
-| Stuck at "Connecting…" | ICE found no path. Chrome hides LAN addresses behind random `*.local` (mDNS) names, and some networks don't resolve them. Check `chrome://webrtc-internals`. A TURN server (milestone 8) fixes strict networks. |
+| Stuck at "Connecting…" | ICE found no path. Chrome hides LAN addresses behind random `*.local` (mDNS) names, and some networks don't resolve them. Check `chrome://webrtc-internals`. A TURN server fixes strict networks (see "STUN, TURN and the debug panel"). |
 | No sound on the phone | Tap **Click to start audio**, and check the silent switch and media volume. |
 | Echo or howling | Use headphones on one side, or keep the devices apart. |
 | Frozen picture after locking the phone | Unlock it: the browser may pause the camera while the page is hidden. |
@@ -401,7 +445,7 @@ Two kinds of messages share the channel, so each one has a `type`:
 25. **The controls show only working features.** Flip and screen share (milestone 6), chat (7), and snapshot and record (9) get their buttons in the milestone that builds them. There are no disabled placeholders.
 26. **The red hang-up button uses tokens, not `color="warn"`.** Material 3 buttons no longer support `color="warn"`, so the button sets the `--mat-fab-*` tokens to the `error` colors.
 27. **What counts as "desktop" for auto-hiding.** Controls auto-hide only when the CDK `Breakpoints.Handset` query doesn't match. Activity means `mousemove`, `touchstart`, `keydown` or `focusin` anywhere in the room.
-28. **The status pill is temporary.** The small top-left pill (the other person's name) is replaced by the connection-status chip and debug panel in milestone 8.
+28. **The name pill stays.** It was going to be replaced by the status chip in milestone 8. Since milestone 7 it also carries the other person's mute icon, so it stays top left, and the status chip sits top right.
 29. **`scripts/lan-urls.mjs` prints the phone URL.** Before `dev:https` starts, it lists the PC's non-internal IPv4 addresses. Virtual adapters a phone can't reach (WSL, Hyper-V, VirtualBox, Docker…) are skipped, so you don't have to look the address up with `ipconfig`.
 30. **The screen stays awake in a room.** This isn't in the spec. Without it, a phone that sleeps after about 30 s pauses its camera and breaks the phone test. `WakeLockService` uses the Screen Wake Lock API. Browsers without the API keep their normal behaviour.
 31. **No custom certificate.** `ng serve --ssl` generates its own self-signed certificate. We don't commit or generate certificate files (`*.pem` / `*.key` are git-ignored anyway).
@@ -418,3 +462,9 @@ Two kinds of messages share the channel, so each one has a `type`:
 42. **Phone chat uses the same sidenav, full width,** instead of the spec's bottom sheet. It's one component and one open/close state, and it avoids bottom-sheet trouble with the iOS on-screen keyboard. It looks the same.
 43. **A new channel clears the chat.** A new channel means a new call, possibly with someone else. A dropped and recovered connection (ICE restart) keeps the same channel, and so keeps the conversation.
 44. **The chat button appears once the channel is open.** Waiting alone, there's nobody to chat with.
+45. **TURN config lives in a git-ignored file.** Spec §9 puts `turn` in `environment.ts`, and §0 forbids committing TURN credentials. So the committed `environment.ts` keeps `turn: undefined`, and real values go in `environment.turn.ts` (git-ignored), swapped in by a `turn` build configuration. `environment.turn.example.ts` shows the shape with placeholder values.
+46. **The TURN server is an injection token** (`TURN_CONFIG`), so tests can provide one without touching environment files.
+47. **Force relay works mid-call** (`setConfiguration` + `restartIce` + a new offer from whoever flipped it) and is remembered for the next call. It's refused without TURN: relay-only with no TURN server means no candidates at all.
+48. **The status chip is a `button` styled as a chip.** A plain `mat-chip` isn't keyboard-interactive. The details are a `mat-card` dropdown that closes with Esc.
+49. **Stats are polled only while `connected`.** Polling stops on reconnecting and on hang-up. Bitrates are deltas between samples, and a counter that goes backwards (a new connection) shows 0, never a negative number.
+50. **The "Path" uses both candidate types.** Your side alone can say `host` while the other side is `srflx`, and that's still a direct path through a router, not the same LAN.
