@@ -1,0 +1,59 @@
+@if (status(); as s) {
+  <button
+    type="button"
+    class="chip"
+    [class]="s.tone"
+    (click)="toggle()"
+    [attr.aria-expanded]="open()"
+    aria-controls="connection-details"
+    [attr.aria-label]="'Connection: ' + s.label + ' (details)'"
+  >
+    @if (s.tone === 'pending') {
+      <mat-progress-spinner mode="indeterminate" diameter="14" />
+    } @else {
+      <span class="dot"></span>
+    }
+    {{ s.label }}
+  </button>
+}
+
+@if (open()) {
+  <mat-card id="connection-details" class="panel" role="region" aria-label="Connection details">
+    <header class="head">
+      <h2>Connection details</h2>
+      <button mat-icon-button (click)="close()" aria-label="Close connection details"><mat-icon>close</mat-icon></button>
+    </header>
+
+    @if (stats(); as st) {
+      <dl>
+        <dt>Path</dt>
+        <dd>
+          {{ path().label }}<small>{{ path().help }}</small>
+        </dd>
+        <dt>Round trip</dt>
+        <dd>
+          {{ st.roundTripTimeMs ?? '–' }} ms<small>Time for a packet to get there and back.</small>
+        </dd>
+        <dt>Bitrate</dt>
+        <dd>
+          ↓ {{ st.bitrateInKbps }} · ↑ {{ st.bitrateOutKbps }} kbps<small>What you receive / send each second.</small>
+        </dd>
+        <dt>Packets lost</dt>
+        <dd>
+          {{ st.packetsLost }}<small>Never arrived, since the call started.</small>
+        </dd>
+        <dt>Video received</dt>
+        <dd>{{ video() }}</dd>
+      </dl>
+    } @else {
+      <p class="hint">The numbers appear once the call is connected.</p>
+    }
+
+    @if (peer.hasTurn) {
+      <mat-slide-toggle [checked]="peer.forceRelay()" (change)="peer.setForceRelay($event.checked)">Force relay (TURN only)</mat-slide-toggle>
+      <p class="hint">Proves your TURN server works: the path should become "relay".</p>
+    } @else {
+      <p class="hint">No TURN server configured (see the README to try one).</p>
+    }
+  </mat-card>
+}

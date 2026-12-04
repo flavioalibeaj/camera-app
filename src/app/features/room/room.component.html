@@ -88,6 +88,11 @@
           </div>
         }
 
+        <!-- Connecting… / Connected / Poor / Reconnecting…, click for the getStats() numbers. -->
+        @if (showStatus()) {
+          <app-connection-status class="status" />
+        }
+
         @if (remoteCamOff()) {
           <!-- Without this you'd just see black and wonder if the call froze. -->
           <div class="center cam-off" role="status">

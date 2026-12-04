@@ -123,6 +123,13 @@
   color: var(--mat-sys-on-error);
 }
 
+.status {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+}
+
 .pip {
   position: absolute;
   right: 12px;

@@ -23,6 +23,9 @@ class FakeCall {
 
 class FakePeer {
   remoteStream = signal<MediaStream | null>(null);
+  stats = signal(null);
+  hasTurn = false;
+  forceRelay = signal(false);
 }
 
 class FakeMedia {
@@ -196,6 +199,17 @@ describe('RoomComponent', () => {
       expect(q('video.remote')?.classList).toContain('screen');
       expect(q('.cam-off')).toBeNull(); // the screen IS their video
     });
+  });
+
+  it('shows the connection status chip during a call only', () => {
+    create();
+    setState('waiting');
+    expect(q('app-connection-status')).toBeNull();
+
+    setState('connecting');
+    expect(q('app-connection-status')?.textContent).toContain('Connecting…');
+    setState('in-call');
+    expect(q('app-connection-status')?.textContent).toContain('Connected');
   });
 
   it('shows who left, then the waiting card again', () => {

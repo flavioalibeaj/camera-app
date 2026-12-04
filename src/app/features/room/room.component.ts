@@ -36,6 +36,7 @@ import { LocalPreviewComponent } from '../../shared/local-preview/local-preview.
 import { PermissionCardComponent } from '../../shared/permission-card/permission-card.component';
 import { CallControlsComponent } from './call-controls/call-controls.component';
 import { ChatPanelComponent } from './chat-panel/chat-panel.component';
+import { ConnectionStatusComponent } from './connection-status/connection-status.component';
 import { WaitingCardComponent } from './waiting-card/waiting-card.component';
 
 /** States in which you are "in the room" and the call UI is shown. */
@@ -57,6 +58,7 @@ export const CONTROLS_HIDE_DELAY_MS = 3000;
     PermissionCardComponent,
     CallControlsComponent,
     ChatPanelComponent,
+    ConnectionStatusComponent,
     WaitingCardComponent,
   ],
   templateUrl: './room.component.html',
@@ -79,6 +81,7 @@ export class RoomComponent implements OnInit {
   protected readonly roomId = computed(() => parseRoomCode(this.id()));
   protected readonly link = computed(() => `${location.origin}/room/${this.roomId()}`);
   protected readonly live = computed(() => LIVE_STATES.has(this.call.state()));
+  protected readonly showStatus = computed(() => ['connecting', 'in-call', 'reconnecting'].includes(this.call.state()));
   protected readonly showRemote = computed(() => ['in-call', 'reconnecting'].includes(this.call.state()));
   protected readonly peerLabel = computed(() => this.call.peerName() ?? 'The other person');
   protected readonly peerInitial = computed(() => (this.call.peerName()?.trim()[0] ?? '?').toUpperCase());
