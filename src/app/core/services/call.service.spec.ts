@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import type { JoinedPayload, PeerJoinedPayload, RoomFullPayload, SignalPayload } from '../models/signal-message';
 import { CallService, PEER_LEFT_DELAY_MS } from './call.service';
+import { ChatService } from './chat.service';
 import { MediaService } from './media.service';
 import { PeerConnectionService } from './peer-connection.service';
 import { SignalingService } from './signaling.service';
@@ -46,17 +47,20 @@ describe('CallService', () => {
   let media: FakeMedia;
   let signaling: FakeSignaling;
   let peer: FakePeer;
+  let chat: { reset: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     media = new FakeMedia();
     signaling = new FakeSignaling();
     peer = new FakePeer();
+    chat = { reset: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         { provide: MediaService, useValue: media },
         { provide: SignalingService, useValue: signaling },
         { provide: PeerConnectionService, useValue: peer },
+        { provide: ChatService, useValue: chat },
       ],
     });
     call = TestBed.inject(CallService);
@@ -178,7 +182,7 @@ describe('CallService', () => {
     expect(call.state()).toBe('in-call');
   });
 
-  it('hangUp → ended: leaves, closes the pc, stops media, stops listening', async () => {
+  it('hangUp → ended: leaves, closes the pc, stops media, forgets the chat, stops listening', async () => {
     await call.start('abc-defg-hij', 'Alice');
     signaling.peerJoined$.next({ name: 'Bob' });
 
@@ -189,6 +193,7 @@ describe('CallService', () => {
     expect(signaling.disconnect).toHaveBeenCalled();
     expect(peer.close).toHaveBeenCalled();
     expect(media.stopAll).toHaveBeenCalled();
+    expect(chat.reset).toHaveBeenCalled();
 
     signaling.peerJoined$.next({ name: 'Carol' }); // no longer listening
     expect(call.state()).toBe('ended');
