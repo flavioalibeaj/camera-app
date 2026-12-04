@@ -272,14 +272,14 @@ The app's toolbar and navigation are hidden in a room, so the video gets the who
 |---|---|
 | waiting | **Waiting card** with the link, plus **Copy link** and **Share** (Share only appears where the Web Share API exists, mostly on phones) |
 | connecting | "Connecting to Bob…" |
-| in call | The other person fills the screen. Your own video is a small tile you can **drag** anywhere. It is mirrored for the selfie camera only. |
+| in call | The other person fills the screen. Your own video is a small tile you can **drag** anywhere. It is mirrored for the selfie camera only. A `mic_off` icon next to their name means they're muted. If their camera is off, you see their initial instead of a black picture. |
 | reconnecting | A red "Reconnecting…" banner over the video |
 | peer left | "Bob left", then the waiting card again. The same link still works. |
 | room full | A card explaining that the room is full, with **Back to lobby** |
 | camera error | The permission card, with **Retry** and **Back to lobby** |
 
 More details:
-- **Controls bar**: mic, camera, switch camera (phones and tablets with two cameras), share screen (desktop), and hang up. On desktop it fades out after 3 seconds without mouse or keyboard activity during a call. It never fades while keyboard focus is inside it, and it never fades on touch screens.
+- **Controls bar**: mic, camera, switch camera (phones and tablets with two cameras), share screen (desktop), chat (with an unread badge, once the data channel is open), and hang up. On desktop it fades out after 3 seconds without mouse or keyboard activity during a call. It never fades while keyboard focus is inside it, and it never fades on touch screens.
 - **Snackbars** show "Bob joined" and "Bob left".
 - **Hang up** takes you to the lobby with the room code already filled in, so rejoining is one click.
 - **Opening a room link without a name** also lands in the lobby with the code filled in.
@@ -313,6 +313,27 @@ Your tile is mirrored for the selfie camera only. Mirroring is CSS, display-only
 - If someone joins while you're sharing, their new connection gets the screen straight away.
 
 To watch it happen, open `chrome://webrtc-internals` during a call. While flipping or sharing, no new `createOffer` or `setRemoteDescription` appears, and the connection state stays `connected`.
+
+### Chat and the data channel
+
+Besides audio and video, the peer connection carries an **`RTCDataChannel`** called `chat`. It sends any data (here, small JSON strings) over the **same peer-to-peer, encrypted connection** as the media. The signaling server never sees it.
+
+- **Who creates it.** Only the offerer calls `createDataChannel('chat')`, before `createOffer()`, so the offer describes it. The answerer receives it through `ondatachannel`. If both sides created one, you'd get two channels.
+- **Reliability.** It's opened `ordered` and reliable: like TCP, every message arrives, in order. A game would use `ordered: false, maxRetransmits: 0` instead: like UDP, a late position update is worthless.
+- **Already open.** The answerer may get the channel when it is *already* `open`, so no `open` event will ever fire. `ChatService` checks `readyState` when it attaches.
+
+Two kinds of messages share the channel, so each one has a `type`:
+
+```jsonc
+{ "type": "chat",  "id": "…uuid…", "from": "Bob", "text": "Hi!", "sentAt": 1764950400000 }
+{ "type": "state", "mic": false, "cam": true, "screen": false }
+```
+
+- **`state`** is sent when the channel opens and again on every change: mute, camera off, screen share. It always carries the **full state**, not "mic toggled", so a missed message can't leave the other side wrong for the rest of the call. The room uses it for the `mic_off` icon, the camera-off avatar, and showing a shared screen whole (`object-fit: contain`, even on a phone).
+- **Untrusted input.** Everything on the channel comes from another browser. `parseDataMessage()` checks the type of every field, caps text at 1000 characters and names at 30, and drops anything else. Messages are rendered with `{{ }}`, which escapes HTML, so a message can never inject markup.
+- **Chat is lost when the call ends.** This is on purpose: the messages only ever exist in the two browsers. There is no server copy, so there's nothing to reload after a refresh, and nothing a server could leak. Hang up, or a new person joining (a new channel), starts a clean chat.
+
+**The chat panel** is a `mat-sidenav` on the right: beside the video on desktop, over it at full width on a phone. **Enter** sends and **Shift+Enter** adds a new line. While the panel is closed, the chat button shows an unread badge; its label also says the count ("Open chat (2 unread)"), for screen readers. The message list is a `role="log"` live region, so new messages are announced.
 
 ### Video call on your phone
 
@@ -391,4 +412,9 @@ To watch it happen, open `chrome://webrtc-internals` during a call. While flippi
 36. **`contentHint = 'detail'` for the screen:** sharp text matters more than smooth motion.
 37. **A new connection while sharing sends the screen.** `CallService.createPeer()` replaces the camera with the screen right after `create()`. `replaceTrack` works before negotiation too.
 38. **Share is desktop only, and hidden where `getDisplayMedia` is missing** (phones, most tablets). This follows the spec.
-39. **Known limitation until milestone 7:** the receiver can't tell a screen from a camera. On a phone the remote video uses `object-fit: cover`, so a shared screen is cropped at the sides. Turning the phone sideways helps. The data channel will be able to say "this is a screen".
+39. **A shared screen is shown whole.** On a phone the remote video uses `object-fit: cover`, which would crop a shared screen. Since milestone 7, the `state` message says when the other person is sharing, and the remote video switches to `contain`.
+40. **Chat messages carry `type: 'chat'`.** The spec's `{ id, from, text, sentAt }` gets a `type` so chat and `state` can share one channel.
+41. **`state` has an extra `screen` flag** (decision 39).
+42. **Phone chat uses the same sidenav, full width,** instead of the spec's bottom sheet. It's one component and one open/close state, and it avoids bottom-sheet trouble with the iOS on-screen keyboard. It looks the same.
+43. **A new channel clears the chat.** A new channel means a new call, possibly with someone else. A dropped and recovered connection (ICE restart) keeps the same channel, and so keeps the conversation.
+44. **The chat button appears once the channel is open.** Waiting alone, there's nobody to chat with.
