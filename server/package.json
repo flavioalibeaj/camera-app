@@ -7,7 +7,8 @@
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "test": "vitest run",
-    "build": "tsc"
+    "build": "tsc",
+    "try-room": "node scripts/try-room.cjs"
   },
   "dependencies": {
     "socket.io": "^4.8.4"

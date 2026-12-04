@@ -154,14 +154,52 @@ npm --prefix server test         # server tests
 npm --prefix server run build    # server build
 ```
 
+### The signaling server
+
+The server lives in `server/src/`:
+
+| File | Job |
+|---|---|
+| `events.ts` | The contract: event names, payload types, and validators. The Angular client will keep a copy. |
+| `rooms.ts` | Pure "who is in which room" logic. Max 2 people, empty rooms deleted. No sockets, so it's easy to test. |
+| `signaling.ts` | Connects Socket.IO events to the room rules. |
+| `index.ts` | Starts the HTTP server on `PORT` (default 3001). |
+
+| Direction | Event | Payload | Meaning |
+|---|---|---|---|
+| browser → server | `join` | `{ roomId, name }` | Join a room |
+| server → browser | `joined` | `{ roomId, isInitiator, peerName? }` | You're in. `isInitiator: true` means you're first, so wait. |
+| server → browser | `peer-joined` | `{ name }` | Someone arrived. **This is your cue to create the offer.** |
+| server → browser | `room-full` | `{ roomId }` | 2 people are already in the room |
+| both ways | `signal` | `{ description? , candidate? }` | Offer, answer, or ICE candidate, forwarded **untouched** to the other person |
+| browser → server | `leave` | none | Hang up |
+| server → browser | `peer-left` | none | The other person hung up, closed the tab, or lost the network |
+
+Rules:
+- Room IDs match `/^[a-z0-9-]{3,32}$/`, and names are 1–30 characters. Invalid messages are ignored silently.
+- The server never reads what's inside a `signal`. It only forwards it.
+- `disconnect` cleans up exactly like `leave`, because a closed tab never says goodbye.
+- Logs show room IDs only, never names.
+
+**Try it by hand:** run `npm --prefix server run dev`, then in a second terminal run `npm --prefix server run try-room`. Three fake clients join `abc-123`:
+- Alice gets `isInitiator: true`.
+- Bob gets `peerName: "Alice"`, and Alice gets `peer-joined`.
+- Carol gets `room-full`.
+
+The server prints `🚪 join … (1/2)`, then `(2/2)`, `🚫 full`, and two `🚶 leave` lines when the script exits.
+
 ### Video chat decisions
 
 1. **One app, not a new repo.** The spec describes a fresh `video-chat/` repo with `client/` and `server/`. Instead, the video chat lives inside this camera app: the repo root *is* the client, and `server/` sits next to it. The spec's `npm --prefix client …` commands become plain `npm …` at the root, and `proxy.conf.json` is at the root.
 2. **Branch stays `master`.** The spec's `git init -b main` does not apply to an existing repo.
 3. **`.gitignore` rules are unanchored** (`node_modules/`, `dist/`, `.angular/`, `coverage/`), so `server/node_modules` and `server/dist` are ignored too. `.env*`, `*.pem` and `*.key` are ignored as well.
 4. **Server TypeScript is pinned to `~6.0`**, the version the Angular client uses, instead of the brand-new 7.x line. Its `tsconfig.json` is hand-written and short, instead of the `tsc --init` boilerplate.
-5. **`--passWithNoTests`** is on the server's test script only until the milestone 1 tests exist.
+5. **`--passWithNoTests`** was used on the server's test script during milestone 0 only. It was removed once the milestone 1 tests existed.
 6. **Planned for later milestones:**
    - The call lobby will live at `/call` and rooms at `/room/:id`. `/` keeps redirecting to `/camera`.
    - Call snapshots and recordings will reuse the existing `MediaStorageService` and gallery.
    - The new call `MediaService` will reuse `mapCameraError` from `CameraService`.
+7. **Extra `server/src/signaling.ts`.** The spec lists only `index.ts`, `rooms.ts` and `events.ts`. The Socket.IO wiring sits in its own file so tests can start a fresh server on a random port (`listen(0)`) without running `index.ts`.
+8. **Who makes the offer.** The rule is "whoever receives `peer-joined` creates the offer", not "whoever got `isInitiator: true`". If A leaves and C arrives while B is still waiting, B is now the one waiting, so B offers. This makes rejoining with the same link work without special cases.
+9. **Joining again or switching rooms.** A socket that sends `join` for the room it's already in just gets `joined` again; nothing is counted twice and the peer is not notified. A socket that joins a different room leaves the old one first, which sends `peer-left` there.
+10. **`npm --prefix server run try-room`** (`server/scripts/try-room.cjs`) is a small manual-test script. It isn't in the spec. Its job is to let you watch the room rules from a terminal before the Angular client can connect (milestone 3).
