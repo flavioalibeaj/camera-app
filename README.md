@@ -66,6 +66,8 @@ npx ng serve --ssl --host 0.0.0.0
 
 If the app shows "A secure connection is required", you opened it over plain HTTP.
 
+For **video calls** between your PC and your phone, use `npm run dev:https` instead. See "Video call on your phone" in section 8.
+
 ## 4. Production build
 
 ```bash
@@ -282,6 +284,40 @@ More details:
 - **Hang up** takes you to the lobby with the room code already filled in, so rejoining is one click.
 - **Opening a room link without a name** also lands in the lobby with the code filled in.
 
+### Video call on your phone
+
+**Why HTTPS?** Browsers only allow the camera and microphone on a *secure context*: an `https://` page, or `http://localhost`. On the phone, `localhost` is the phone itself, so it must use your PC's LAN address (`192.168.x.x`). Over plain `http://`, that address is not secure, and `navigator.mediaDevices` doesn't even exist. The app's permission card says "A secure connection is required".
+
+1. Run `npm run dev:https`. It starts the signaling server and `ng serve --ssl --host 0.0.0.0`, and first prints the addresses your phone can use:
+   ```
+   📱 Open on your phone (same Wi-Fi), then accept the certificate warning:
+      https://192.168.1.42:4200/call   (Wi-Fi)
+   ```
+2. If Windows Defender Firewall asks about **Node.js**, allow **Private networks**. If you dismissed the prompt, open *Windows Security → Firewall & network protection → Allow an app through firewall* and tick *Private* for Node.js. Make sure your Wi-Fi is set to a **Private** network profile.
+3. **On the PC, open the same LAN address** (not `localhost`), so that the room link you copy also works on the phone. Accept the certificate warning, enter a name, and click **New call** → **Copy link**.
+4. Send the link to your phone (a chat app, email, or a QR code generator). Open it and accept the warning:
+   - Android Chrome: *Advanced* → *Proceed*
+   - iOS Safari: *Show Details* → *visit this website*
+
+   Then enter a name and join.
+
+**About the certificate.** The Angular dev server generates a **self-signed** certificate. The connection is still encrypted. The warning only means no trusted authority vouches for the certificate. It may be regenerated when the dev server restarts, so you may have to accept it again.
+
+**Why the proxy matters here.** An HTTPS page may not open plain `ws://` connections (mixed content). Because `/socket.io` goes through the same `https://<PC>:4200` origin, the phone uses `wss://` with the certificate it has already accepted. The signaling server itself stays plain HTTP on `localhost:3001`.
+
+**The screen stays on.** A sleeping phone pauses its camera. While you're in a room, the app holds a *Screen Wake Lock* and requests it again whenever you come back to the tab.
+
+**Troubleshooting**
+
+| Symptom | Likely cause and fix |
+|---|---|
+| The phone can't load the page | Firewall (step 2), wrong IP (use the one printed for your Wi-Fi adapter), or the phone is on a *guest* Wi-Fi with "client isolation", which blocks device-to-device traffic |
+| "A secure connection is required" | You opened `http://`. Use `https://`. |
+| Stuck at "Connecting…" | ICE found no path. Chrome hides LAN addresses behind random `*.local` (mDNS) names, and some networks don't resolve them. Check `chrome://webrtc-internals`. A TURN server (milestone 8) fixes strict networks. |
+| No sound on the phone | Tap **Click to start audio**, and check the silent switch and media volume. |
+| Echo or howling | Use headphones on one side, or keep the devices apart. |
+| Frozen picture after locking the phone | Unlock it: the browser may pause the camera while the page is hidden. |
+
 ### Video chat decisions
 
 1. **One app, not a new repo.** The spec describes a fresh `video-chat/` repo with `client/` and `server/`. Instead, the video chat lives inside this camera app: the repo root *is* the client, and `server/` sits next to it. The spec's `npm --prefix client …` commands become plain `npm …` at the root, and `proxy.conf.json` is at the root.
@@ -315,3 +351,6 @@ More details:
 26. **The red hang-up button uses tokens, not `color="warn"`.** Material 3 buttons no longer support `color="warn"`, so the button sets the `--mat-fab-*` tokens to the `error` colors.
 27. **What counts as "desktop" for auto-hiding.** Controls auto-hide only when the CDK `Breakpoints.Handset` query doesn't match. Activity means `mousemove`, `touchstart`, `keydown` or `focusin` anywhere in the room.
 28. **The status pill is temporary.** The small top-left pill (the other person's name) is replaced by the connection-status chip and debug panel in milestone 8.
+29. **`scripts/lan-urls.mjs` prints the phone URL.** Before `dev:https` starts, it lists the PC's non-internal IPv4 addresses. Virtual adapters a phone can't reach (WSL, Hyper-V, VirtualBox, Docker…) are skipped, so you don't have to look the address up with `ipconfig`.
+30. **The screen stays awake in a room.** This isn't in the spec. Without it, a phone that sleeps after about 30 s pauses its camera and breaks the phone test. `WakeLockService` uses the Screen Wake Lock API. Browsers without the API keep their normal behaviour.
+31. **No custom certificate.** `ng serve --ssl` generates its own self-signed certificate. We don't commit or generate certificate files (`*.pem` / `*.key` are git-ignored anyway).
