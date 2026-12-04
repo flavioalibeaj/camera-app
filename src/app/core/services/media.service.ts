@@ -1,5 +1,6 @@
-import { computed, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import { CameraError, FacingMode, mapCameraError } from './camera.service';
+import { PeerConnectionService } from './peer-connection.service';
 
 /**
  * Owns the LOCAL media for a call: your own camera + microphone.
@@ -14,11 +15,13 @@ import { CameraError, FacingMode, mapCameraError } from './camera.service';
  * the hop from the lobby ("green room") to the room: you start the call with
  * the same mic/camera state you chose in the lobby.
  *
- * Coming later: `flip()` and `startScreenShare()` (Milestone 6) need the peer
- * connection's `replaceTrack`, so they are added together with it.
+ * Switching the camera during a call (`flip()`) swaps the track inside the
+ * live connection with `PeerConnectionService.replaceVideoTrack()`.
  */
 @Injectable({ providedIn: 'root' })
 export class MediaService {
+  private readonly peer = inject(PeerConnectionService);
+
   readonly localStream = signal<MediaStream | null>(null);
   /** What the user chose. Kept across restarts of the stream. */
   readonly micEnabled = signal(true);
@@ -27,6 +30,10 @@ export class MediaService {
   readonly error = signal<CameraError | null>(null);
   /** True while the browser's permission prompt / camera start-up is pending. */
   readonly starting = signal(false);
+  /** True while `flip()` swaps cameras (the button is disabled meanwhile). */
+  readonly switching = signal(false);
+  /** Front + back camera? Only then does a flip button make sense. */
+  readonly hasMultipleCameras = signal(false);
 
   readonly hasAudio = computed(() => (this.localStream()?.getAudioTracks().length ?? 0) > 0);
   readonly hasVideo = computed(() => (this.localStream()?.getVideoTracks().length ?? 0) > 0);
@@ -51,13 +58,7 @@ export class MediaService {
     const generation = ++this.generation;
     this.starting.set(true);
 
-    // `ideal` = "try to get this, but give me whatever is closest".
-    // (`exact` would throw OverconstrainedError on a camera that can't do 720p.)
-    const video: MediaTrackConstraints = {
-      facingMode: this.facingMode(),
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
-    };
+    const video = this.videoConstraints();
     // For calls these matter a lot: without echo cancellation the other person
     // hears themselves coming back out of your speakers.
     const audio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true };
@@ -84,6 +85,7 @@ export class MediaService {
 
       this.localStream.set(stream);
       this.error.set(null);
+      void this.detectCameras();
       return true;
     } catch (err) {
       if (generation === this.generation) this.error.set(mapCameraError(err));
@@ -119,6 +121,39 @@ export class MediaService {
     this.localStream()?.getVideoTracks().forEach((t) => (t.enabled = enabled));
   }
 
+  /**
+   * Front ↔ back camera, during a call or not.
+   *
+   * 1. Stop the current camera FIRST. Most phones can't run both cameras at
+   *    once: asking for the second while the first is open fails with
+   *    NotReadableError.
+   * 2. Open the other one (video only: the microphone keeps running, so the
+   *    other person never stops hearing you).
+   * 3. Hand the new track to the connection with `replaceTrack`: no new
+   *    offer/answer, the call doesn't drop.
+   * If the other camera can't be opened, the previous one is reopened.
+   *
+   * Resolves `true` when the camera was switched.
+   */
+  async flip(): Promise<boolean> {
+    const stream = this.localStream();
+    if (!stream || this.switching()) return false;
+    this.switching.set(true);
+    const previous = this.facingMode();
+    const generation = this.generation;
+    try {
+      this.facingMode.set(previous === 'user' ? 'environment' : 'user');
+      if (await this.reopenCamera(stream, generation)) return true;
+
+      // Roll back to the camera we had (unless the user hung up meanwhile).
+      this.facingMode.set(previous);
+      if (generation === this.generation) await this.reopenCamera(stream, generation);
+      return false;
+    } finally {
+      this.switching.set(false);
+    }
+  }
+
   /** Releases camera + mic (the browser's recording indicator goes away). */
   stopAll(): void {
     this.generation++;
@@ -127,5 +162,46 @@ export class MediaService {
       ?.getTracks()
       .forEach((t) => t.stop());
     this.localStream.set(null);
+  }
+
+  // `ideal` = "try to get this, but give me whatever is closest".
+  // (`exact` would throw OverconstrainedError on a camera that can't do 720p.)
+  private videoConstraints(): MediaTrackConstraints {
+    return { facingMode: this.facingMode(), width: { ideal: 1280 }, height: { ideal: 720 } };
+  }
+
+  /** Swaps the video track of `current` for a new one with the current `facingMode`. */
+  private async reopenCamera(current: MediaStream, generation: number): Promise<boolean> {
+    current.getVideoTracks().forEach((t) => t.stop());
+
+    let track: MediaStreamTrack | undefined;
+    try {
+      const fresh = await navigator.mediaDevices.getUserMedia({ video: this.videoConstraints(), audio: false });
+      track = fresh.getVideoTracks()[0];
+    } catch {
+      return false;
+    }
+    if (!track) return false;
+    if (generation !== this.generation) {
+      track.stop(); // hung up while the camera was opening
+      return false;
+    }
+
+    track.enabled = this.camEnabled(); // a camera that was off stays off
+    // A NEW stream object (same mic + new camera): setting the signal to the
+    // same, mutated object would not notify anyone, and the preview would not update.
+    this.localStream.set(new MediaStream([...current.getAudioTracks(), track]));
+    await this.peer.replaceVideoTrack(track);
+    return true;
+  }
+
+  /** Counts cameras. Labels/counts are only reliable after permission was granted. */
+  private async detectCameras(): Promise<void> {
+    try {
+      const devices = (await navigator.mediaDevices.enumerateDevices?.()) ?? [];
+      this.hasMultipleCameras.set(devices.filter((d) => d.kind === 'videoinput').length > 1);
+    } catch {
+      this.hasMultipleCameras.set(false);
+    }
   }
 }

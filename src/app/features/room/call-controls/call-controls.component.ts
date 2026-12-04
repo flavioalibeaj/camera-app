@@ -1,12 +1,15 @@
-import { ChangeDetectionStrategy, Component, inject, output } from '@angular/core';
+import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
+import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { map } from 'rxjs';
 import { MediaService } from '../../../core/services/media.service';
 
 /**
  * The round buttons at the bottom of the call.
- * Coming later: flip + screen share (M6), chat (M7), snapshot + record (M9).
+ * Coming later: chat (M7), snapshot + record (M9).
  */
 @Component({
   selector: 'app-call-controls',
@@ -39,6 +42,19 @@ import { MediaService } from '../../../core/services/media.service';
       <mat-icon>{{ media.camEnabled() ? 'videocam' : 'videocam_off' }}</mat-icon>
     </button>
 
+    @if (canFlip()) {
+      <button
+        mat-fab
+        class="control"
+        (click)="flip()"
+        [disabled]="media.switching()"
+        aria-label="Switch camera"
+        matTooltip="Switch camera"
+      >
+        <mat-icon>cameraswitch</mat-icon>
+      </button>
+    }
+
     <button mat-fab class="control hang-up" (click)="hangUp.emit()" aria-label="Hang up" matTooltip="Hang up">
       <mat-icon>call_end</mat-icon>
     </button>
@@ -67,4 +83,23 @@ import { MediaService } from '../../../core/services/media.service';
 export class CallControlsComponent {
   protected readonly media = inject(MediaService);
   readonly hangUp = output<void>();
+  /** The other camera couldn't be opened (the previous one is back). */
+  readonly flipFailed = output<void>();
+
+  /** Phones and tablets: that's where "front/back camera" means something. */
+  private readonly isMobile = toSignal(
+    inject(BreakpointObserver)
+      .observe([Breakpoints.Handset, Breakpoints.Tablet])
+      .pipe(map((r) => r.matches)),
+    { initialValue: false },
+  );
+  /**
+   * Flip needs two cameras AND a phone/tablet. Desktop webcams don't say
+   * whether they face "front" or "back", so `facingMode` can't pick between them.
+   */
+  protected readonly canFlip = computed(() => this.isMobile() && this.media.hasMultipleCameras());
+
+  protected async flip(): Promise<void> {
+    if (!(await this.media.flip())) this.flipFailed.emit();
+  }
 }

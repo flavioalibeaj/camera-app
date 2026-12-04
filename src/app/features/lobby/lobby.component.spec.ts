@@ -16,6 +16,7 @@ class FakeMediaService {
   camEnabled = signal(true);
   error = signal<CameraError | null>(null);
   starting = signal(false);
+  facingMode = signal<'user' | 'environment'>('user');
   hasAudio = computed(() => true);
   hasVideo = computed(() => true);
   start = vi.fn(async () => true);

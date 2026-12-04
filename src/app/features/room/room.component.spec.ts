@@ -30,6 +30,9 @@ class FakeMedia {
   starting = signal(false);
   error = signal<CameraError | null>(null);
   hasAudio = computed(() => true);
+  facingMode = signal<'user' | 'environment'>('user');
+  hasMultipleCameras = signal(false);
+  switching = signal(false);
   toggleMic = vi.fn();
   toggleCamera = vi.fn();
 }

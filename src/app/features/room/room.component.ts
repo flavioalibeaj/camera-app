@@ -148,6 +148,10 @@ export class RoomComponent implements OnInit {
     void this.router.navigate(['/call'], { queryParams: { code: this.roomId() } });
   }
 
+  protected flipFailed(): void {
+    this.snackBar.open("Couldn't switch camera", undefined, { duration: 3000 });
+  }
+
   protected retry(): void {
     const roomId = this.roomId();
     if (roomId) void this.call.start(roomId, readStoredName());

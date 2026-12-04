@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { MediaService } from './media.service';
+import { PeerConnectionService } from './peer-connection.service';
 
 interface FakeTrack {
   kind: 'audio' | 'video';
@@ -23,18 +24,33 @@ function domError(name: string): Error {
   return err;
 }
 
+/** jsdom has no MediaStream: a tiny stand-in holding its tracks. */
+class FakeMediaStream {
+  constructor(private readonly tracks: FakeTrack[]) {}
+  getTracks = () => this.tracks;
+  getAudioTracks = () => this.tracks.filter((t) => t.kind === 'audio');
+  getVideoTracks = () => this.tracks.filter((t) => t.kind === 'video');
+}
+
 describe('MediaService', () => {
   let getUserMedia: ReturnType<typeof vi.fn>;
+  let enumerateDevices: ReturnType<typeof vi.fn>;
+  let peer: { replaceVideoTrack: ReturnType<typeof vi.fn> };
 
   function setup(): MediaService {
-    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia, enumerateDevices } });
+    vi.stubGlobal('MediaStream', FakeMediaStream);
     Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
-    TestBed.configureTestingModule({});
+    TestBed.configureTestingModule({ providers: [{ provide: PeerConnectionService, useValue: peer }] });
     return TestBed.inject(MediaService);
   }
 
+  const cameras = (n: number) => Array.from({ length: n }, () => ({ kind: 'videoinput' }));
+
   beforeEach(() => {
     getUserMedia = vi.fn(async () => fakeStream().stream);
+    enumerateDevices = vi.fn(async () => cameras(1));
+    peer = { replaceVideoTrack: vi.fn(async () => true) };
   });
 
   afterEach(() => vi.unstubAllGlobals());
@@ -162,5 +178,98 @@ describe('MediaService', () => {
 
     expect(await media.start()).toBe(false);
     expect(media.error()).toBe('unsupported');
+  });
+
+  describe('flip()', () => {
+    /** Starts with the selfie camera, then serves `next` as the "other" camera. */
+    async function started(next: () => Promise<MediaStream>) {
+      const first = fakeStream();
+      getUserMedia = vi.fn().mockResolvedValueOnce(first.stream).mockImplementation(next);
+      const media = setup();
+      await media.start();
+      return { media, first };
+    }
+
+    it('detects whether there is more than one camera', async () => {
+      enumerateDevices = vi.fn(async () => [...cameras(2), { kind: 'audioinput' }]);
+      const media = setup();
+      await media.start();
+      await vi.waitFor(() => expect(media.hasMultipleCameras()).toBe(true));
+    });
+
+    it('stops the old camera first, opens the other one, and swaps it into the call', async () => {
+      const back = fakeStream(['video']);
+      const { media, first } = await started(async () => {
+        // Phones can't open two cameras: the old one must already be stopped here.
+        expect(first.tracks.find((t) => t.kind === 'video')!.stop).toHaveBeenCalled();
+        return back.stream;
+      });
+      const mic = first.tracks.find((t) => t.kind === 'audio')!;
+
+      expect(await media.flip()).toBe(true);
+
+      expect(getUserMedia).toHaveBeenLastCalledWith({
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false, // the mic keeps running
+      });
+      expect(media.facingMode()).toBe('environment');
+      expect(media.localStream()!.getTracks()).toEqual([mic, back.tracks[0]]);
+      expect(mic.stop).not.toHaveBeenCalled();
+      expect(peer.replaceVideoTrack).toHaveBeenCalledWith(back.tracks[0]);
+      expect(media.switching()).toBe(false);
+    });
+
+    it('a camera that was turned off stays off after flipping', async () => {
+      const back = fakeStream(['video']);
+      const { media } = await started(async () => back.stream);
+      media.toggleCamera();
+
+      await media.flip();
+      expect(back.tracks[0].enabled).toBe(false);
+    });
+
+    it('if the other camera fails, goes back to the previous one', async () => {
+      const again = fakeStream(['video']);
+      const { media } = await started(async () => again.stream);
+      getUserMedia.mockRejectedValueOnce(domError('NotReadableError'));
+
+      expect(await media.flip()).toBe(false);
+
+      expect(media.facingMode()).toBe('user');
+      expect(getUserMedia.mock.calls.at(-1)![0].video.facingMode).toBe('user');
+      expect(peer.replaceVideoTrack).toHaveBeenCalledWith(again.tracks[0]);
+    });
+
+    it('ignores a second tap while switching', async () => {
+      let resolve!: (s: MediaStream) => void;
+      const { media } = await started(() => new Promise((r) => (resolve = r)));
+
+      const first = media.flip();
+      expect(media.switching()).toBe(true);
+      expect(await media.flip()).toBe(false);
+      resolve(fakeStream(['video']).stream);
+      expect(await first).toBe(true);
+    });
+
+    it('a camera that opens after hang-up is released at once', async () => {
+      let resolve!: (s: MediaStream) => void;
+      const { media } = await started(() => new Promise((r) => (resolve = r)));
+      const late = fakeStream(['video']);
+
+      const flipping = media.flip();
+      media.stopAll();
+      resolve(late.stream);
+
+      expect(await flipping).toBe(false);
+      expect(late.tracks[0].stop).toHaveBeenCalled();
+      expect(media.localStream()).toBeNull();
+      expect(peer.replaceVideoTrack).not.toHaveBeenCalled();
+    });
+
+    it('does nothing without a stream', async () => {
+      const media = setup();
+      expect(await media.flip()).toBe(false);
+      expect(getUserMedia).not.toHaveBeenCalled();
+    });
   });
 });

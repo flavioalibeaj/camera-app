@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, effect, ElementRef, inject, input, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, input, viewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MediaService } from '../../core/services/media.service';
 
-/** Your own camera, mirrored, with mic/camera toggles on top. */
+/** Your own camera (mirrored when it's the selfie camera), with mic/camera toggles on top. */
 @Component({
   selector: 'app-local-preview',
   imports: [MatButtonModule, MatIconModule, MatProgressSpinnerModule, MatTooltipModule],
@@ -17,7 +17,7 @@ import { MediaService } from '../../core/services/media.service';
                    (and browsers only allow autoplay for muted videos anyway).
       playsinline: without it, iOS Safari jumps to fullscreen playback.
     -->
-    <video #video class="video" autoplay muted playsinline [class.hidden]="!media.camEnabled()" aria-label="Your camera preview"></video>
+    <video #video class="video" autoplay muted playsinline [class.hidden]="!media.camEnabled()" [class.mirrored]="mirrored()" aria-label="Your camera preview"></video>
 
     @if (!media.camEnabled()) {
       <div class="placeholder" role="img" aria-label="Camera is off">
@@ -71,7 +71,10 @@ import { MediaService } from '../../core/services/media.service';
       width: 100%;
       height: 100%;
       object-fit: cover;
-      transform: scaleX(-1); /* mirror: a selfie view feels natural; the other person sees you unmirrored */
+    }
+    /* Mirror: a selfie view feels natural. Display only: the other person sees you unmirrored. */
+    .mirrored {
+      transform: scaleX(-1);
     }
     .hidden {
       visibility: hidden;
@@ -105,6 +108,9 @@ import { MediaService } from '../../core/services/media.service';
 export class LocalPreviewComponent {
   protected readonly media = inject(MediaService);
   readonly showControls = input(true);
+
+  /** Only the selfie camera is mirrored: the back camera shows the world as it is. */
+  protected readonly mirrored = computed(() => this.media.facingMode() === 'user');
 
   private readonly video = viewChild.required<ElementRef<HTMLVideoElement>>('video');
 

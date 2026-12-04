@@ -1,5 +1,7 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { BehaviorSubject, map } from 'rxjs';
 import { MediaService } from '../../../core/services/media.service';
 import { CallControlsComponent } from './call-controls.component';
 
@@ -9,17 +11,25 @@ class FakeMedia {
   hasAudio = computed(() => true);
   toggleMic = vi.fn(() => this.micEnabled.update((v) => !v));
   toggleCamera = vi.fn(() => this.camEnabled.update((v) => !v));
+  hasMultipleCameras = signal(false);
+  switching = signal(false);
+  flip = vi.fn(async () => true);
 }
 
 describe('CallControlsComponent', () => {
   let fixture: ComponentFixture<CallControlsComponent>;
   let media: FakeMedia;
+  let mobile: BehaviorSubject<boolean>;
 
   beforeEach(async () => {
     media = new FakeMedia();
+    mobile = new BehaviorSubject(false);
     await TestBed.configureTestingModule({
       imports: [CallControlsComponent],
-      providers: [{ provide: MediaService, useValue: media }],
+      providers: [
+        { provide: MediaService, useValue: media },
+        { provide: BreakpointObserver, useValue: { observe: () => mobile.pipe(map((matches) => ({ matches }))) } },
+      ],
     }).compileComponents();
     fixture = TestBed.createComponent(CallControlsComponent);
     fixture.detectChanges();
@@ -58,5 +68,42 @@ describe('CallControlsComponent', () => {
     byLabel('Hang up')!.click();
 
     expect(spy).toHaveBeenCalled();
+  });
+
+  describe('switch camera', () => {
+    function show(isMobile: boolean, twoCameras: boolean): void {
+      mobile.next(isMobile);
+      media.hasMultipleCameras.set(twoCameras);
+      fixture.detectChanges();
+    }
+
+    it('is only offered on a phone/tablet with two cameras', () => {
+      show(true, false);
+      expect(byLabel('Switch camera')).toBeNull();
+      show(false, true);
+      expect(byLabel('Switch camera')).toBeNull();
+      show(true, true);
+      expect(byLabel('Switch camera')).toBeTruthy();
+    });
+
+    it('flips, and is disabled while switching', () => {
+      show(true, true);
+      byLabel('Switch camera')!.click();
+      expect(media.flip).toHaveBeenCalled();
+
+      media.switching.set(true);
+      fixture.detectChanges();
+      expect(byLabel('Switch camera')!.disabled).toBe(true);
+    });
+
+    it('reports a failed switch', async () => {
+      show(true, true);
+      media.flip.mockResolvedValueOnce(false);
+      const failed = vi.fn();
+      fixture.componentInstance.flipFailed.subscribe(failed);
+
+      byLabel('Switch camera')!.click();
+      await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+    });
   });
 });

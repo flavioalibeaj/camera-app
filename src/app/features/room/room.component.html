@@ -72,6 +72,6 @@
     <!-- Your own video: small, mirrored, draggable anywhere inside the room. -->
     <app-local-preview class="pip" [showControls]="false" cdkDrag cdkDragBoundary=".room" />
 
-    <app-call-controls #controls class="controls" [class.faded]="!controlsVisible()" (hangUp)="hangUp()" />
+    <app-call-controls #controls class="controls" [class.faded]="!controlsVisible()" (hangUp)="hangUp()" (flipFailed)="flipFailed()" />
   }
 </div>
