@@ -1,0 +1,48 @@
+<div class="layout">
+  <section class="preview-area" aria-label="Camera check">
+    @if (media.error()) {
+      <app-permission-card [error]="media.error()" (retry)="retry()" />
+    } @else {
+      <app-local-preview />
+      <p class="hint">Check your camera and microphone before joining.</p>
+    }
+  </section>
+
+  <mat-card class="card" appearance="outlined">
+    <mat-card-header>
+      <mat-card-title>Video call</mat-card-title>
+      <mat-card-subtitle>1-to-1, peer-to-peer. Video never touches a server.</mat-card-subtitle>
+    </mat-card-header>
+
+    <mat-card-content>
+      <mat-form-field class="full" appearance="outline">
+        <mat-label>Your name</mat-label>
+        <input matInput [formControl]="name" [maxlength]="maxNameLength" autocomplete="nickname" />
+        <mat-hint align="end">{{ name.value.length }} / {{ maxNameLength }}</mat-hint>
+        @if (name.invalid && name.touched) {
+          <mat-error>Enter a name so the other person knows who you are</mat-error>
+        }
+      </mat-form-field>
+
+      <button mat-flat-button class="full new-call" (click)="newCall()" [disabled]="!nameValid()">
+        <mat-icon>video_call</mat-icon>
+        New call
+      </button>
+
+      <mat-divider class="divider" />
+
+      <form class="join" (submit)="join($event)">
+        <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Join with code or link</mat-label>
+          <input matInput [formControl]="code" placeholder="abc-defg-hij" autocomplete="off" (input)="codeError.set(false)" />
+          @if (codeError()) {
+            <mat-hint class="error">That doesn't look like a room code</mat-hint>
+          }
+        </mat-form-field>
+        <button mat-stroked-button type="submit" class="join-button" [disabled]="!nameValid() || !code.value.trim()">
+          Join
+        </button>
+      </form>
+    </mat-card-content>
+  </mat-card>
+</div>

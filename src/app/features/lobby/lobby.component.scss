@@ -1,0 +1,63 @@
+:host {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+// Mobile first: stacked. From 840px: preview left, card right.
+.layout {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  max-width: 1100px;
+  margin: 0 auto;
+
+  @media (min-width: 840px) {
+    grid-template-columns: 3fr 2fr;
+    align-items: center;
+    gap: 32px;
+    padding: 32px;
+    min-height: 100%;
+    box-sizing: border-box;
+  }
+}
+
+.hint {
+  margin: 8px 0 0;
+  text-align: center;
+  font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.full {
+  width: 100%;
+}
+
+.new-call,
+.join-button {
+  min-height: 48px;
+}
+
+.divider {
+  margin: 20px 0;
+}
+
+.join {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.join-button {
+  margin-top: 4px;
+}
+
+.error {
+  color: var(--mat-sys-error);
+}

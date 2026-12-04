@@ -46,6 +46,7 @@ export class ShellComponent implements OnInit {
 
   protected readonly links: NavLink[] = [
     { path: '/camera', icon: 'photo_camera', label: 'Camera' },
+    { path: '/call', icon: 'video_call', label: 'Call' },
     { path: '/gallery', icon: 'photo_library', label: 'Gallery' },
   ];
 
