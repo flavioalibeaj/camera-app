@@ -34,12 +34,12 @@
       <form class="join" (submit)="join($event)">
         <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic">
           <mat-label>Join with code or link</mat-label>
-          <input matInput [formControl]="code" placeholder="abc-defg-hij" autocomplete="off" (input)="codeError.set(false)" />
+          <input matInput [formControl]="codeControl" placeholder="abc-defg-hij" autocomplete="off" (input)="codeError.set(false)" />
           @if (codeError()) {
             <mat-hint class="error">That doesn't look like a room code</mat-hint>
           }
         </mat-form-field>
-        <button mat-stroked-button type="submit" class="join-button" [disabled]="!nameValid() || !code.value.trim()">
+        <button mat-stroked-button type="submit" class="join-button" [disabled]="!nameValid() || !codeValue().trim()">
           Join
         </button>
       </form>

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, OnInit, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -46,17 +46,27 @@ export class LobbyComponent implements OnInit {
     // /\S/ = at least one non-space character, so "   " is not a name.
     validators: [Validators.required, Validators.maxLength(MAX_NAME_LENGTH), Validators.pattern(/\S/)],
   });
-  protected readonly code = new FormControl('', { nonNullable: true });
+  /** `?code=abc-defg-hij` (from a room link opened without a name, or after hanging up). */
+  readonly code = input<string>();
+  protected readonly codeControl = new FormControl('', { nonNullable: true });
 
   protected readonly nameValid = toSignal(this.name.statusChanges.pipe(map((s) => s === 'VALID')), {
     initialValue: this.name.valid,
   });
+  /** A signal, so the zoneless OnPush template updates when the code is set from code. */
+  protected readonly codeValue = toSignal(this.codeControl.valueChanges, { initialValue: '' });
   protected readonly codeError = signal(false);
 
   /** True once we navigate to a room: the stream must keep running for the call. */
   private handingOff = false;
 
   constructor() {
+    // Pre-fill "Join with code" from `?code=` (bound by withComponentInputBinding()).
+    effect(() => {
+      const code = this.code();
+      if (code) this.codeControl.setValue(code);
+    });
+
     inject(DestroyRef).onDestroy(() => {
       // Leaving for anywhere but a room (gallery, camera…): release the camera
       // so its light turns off.
@@ -78,7 +88,7 @@ export class LobbyComponent implements OnInit {
 
   protected join(event?: Event): void {
     event?.preventDefault(); // stay on the page: we navigate with the router instead
-    const roomId = parseRoomCode(this.code.value);
+    const roomId = parseRoomCode(this.codeControl.value);
     this.codeError.set(!roomId);
     if (roomId) this.enterRoom(roomId);
   }

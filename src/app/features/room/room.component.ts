@@ -1,3 +1,5 @@
+import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
+import { CdkDrag } from '@angular/cdk/drag-drop';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -5,137 +7,86 @@ import {
   DestroyRef,
   effect,
   ElementRef,
+  HostListener,
   inject,
   input,
   OnInit,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
+import { map } from 'rxjs';
 import { CallService, CallState } from '../../core/services/call.service';
+import { MediaService } from '../../core/services/media.service';
 import { PeerConnectionService } from '../../core/services/peer-connection.service';
 import { readStoredName } from '../../core/utils/display-name.util';
+import { parseRoomCode } from '../../core/utils/room-id.util';
 import { LocalPreviewComponent } from '../../shared/local-preview/local-preview.component';
+import { PermissionCardComponent } from '../../shared/permission-card/permission-card.component';
+import { CallControlsComponent } from './call-controls/call-controls.component';
+import { WaitingCardComponent } from './waiting-card/waiting-card.component';
 
-const STATE_LABELS: Record<CallState, string> = {
-  idle: 'Starting…',
-  'getting-media': 'Waiting for camera and microphone…',
-  waiting: 'Waiting for someone to join. Open this page’s link in another tab.',
-  connecting: 'Connecting…',
-  'in-call': 'Connected',
-  reconnecting: 'Reconnecting…',
-  'room-full': 'This room is full (2 people max).',
-  'peer-left': 'The other person left.',
-  ended: 'Call ended.',
-  error: 'Could not start your camera or microphone.',
-};
+/** States in which you are "in the room" and the call UI is shown. */
+const LIVE_STATES: ReadonlySet<CallState> = new Set(['waiting', 'connecting', 'in-call', 'reconnecting', 'peer-left']);
+/** Desktop: hide the controls after this long without mouse/keyboard activity. */
+export const CONTROLS_HIDE_DELAY_MS = 3000;
 
-/**
- * Milestone 3: a bare but working call between two tabs.
- * (The proper room UI, with waiting card and controls bar, is Milestone 4.)
- */
 @Component({
   selector: 'app-room',
-  imports: [MatButtonModule, MatIconModule, LocalPreviewComponent],
+  imports: [
+    CdkDrag,
+    MatButtonModule,
+    MatCardModule,
+    MatIconModule,
+    MatProgressSpinnerModule,
+    LocalPreviewComponent,
+    PermissionCardComponent,
+    CallControlsComponent,
+    WaitingCardComponent,
+  ],
+  templateUrl: './room.component.html',
+  styleUrl: './room.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <!--
-      The REMOTE video is NOT muted: we want to hear the other person.
-      Browsers block autoplay with sound until the user has interacted with
-      the page, so if play() is refused we show a button to start it.
-    -->
-    <video #remote class="remote" autoplay playsinline aria-label="The other person's video"></video>
-
-    <div class="status" role="status">
-      <strong>{{ label() }}</strong>
-      @if (call.peerName(); as peerName) {
-        <span>· with {{ peerName }}</span>
-      }
-      <div class="debug">
-        connection: {{ peer.connectionState() }} · ice: {{ peer.iceConnectionState() }} · signaling:
-        {{ peer.signalingState() }}
-      </div>
-    </div>
-
-    @if (needsClick()) {
-      <button mat-flat-button class="unblock" (click)="playRemote()">
-        <mat-icon>volume_up</mat-icon> Click to start audio
-      </button>
-    }
-
-    <app-local-preview class="local" />
-
-    <button mat-flat-button class="hang-up" (click)="hangUp()" aria-label="Hang up">
-      <mat-icon>call_end</mat-icon> Hang up
-    </button>
-  `,
-  styles: `
-    :host {
-      position: relative;
-      display: block;
-      flex: 1;
-      min-height: 0;
-      background: #000;
-      color: #fff;
-      overflow: hidden;
-    }
-    .remote {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-    .status {
-      position: absolute;
-      top: 8px;
-      left: 8px;
-      right: 8px;
-      padding: 8px 12px;
-      border-radius: 8px;
-      background: rgb(0 0 0 / 55%);
-      font: var(--mat-sys-body-medium);
-    }
-    .debug {
-      opacity: 0.75;
-      font: var(--mat-sys-body-small);
-    }
-    .local {
-      position: absolute;
-      right: 12px;
-      bottom: 80px;
-      width: min(30%, 240px);
-      border-radius: 12px;
-    }
-    .unblock {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-    }
-    .hang-up {
-      position: absolute;
-      bottom: 16px;
-      left: 50%;
-      transform: translateX(-50%);
-      --mat-button-filled-container-color: var(--mat-sys-error);
-      --mat-button-filled-label-text-color: var(--mat-sys-on-error);
-    }
-  `,
 })
 export class RoomComponent implements OnInit {
   protected readonly call = inject(CallService);
   protected readonly peer = inject(PeerConnectionService);
+  protected readonly media = inject(MediaService);
   private readonly router = inject(Router);
+  private readonly snackBar = inject(MatSnackBar);
 
   /** From the URL `/room/:id` (bound by `withComponentInputBinding()`). */
   readonly id = input.required<string>();
 
-  private readonly remote = viewChild.required<ElementRef<HTMLVideoElement>>('remote');
+  /** The validated room ID, or null for a broken link. */
+  protected readonly roomId = computed(() => parseRoomCode(this.id()));
+  protected readonly link = computed(() => `${location.origin}/room/${this.roomId()}`);
+  protected readonly live = computed(() => LIVE_STATES.has(this.call.state()));
+  protected readonly showRemote = computed(() => ['in-call', 'reconnecting'].includes(this.call.state()));
+  protected readonly peerLabel = computed(() => this.call.peerName() ?? 'The other person');
   protected readonly needsClick = signal(false);
-  protected readonly label = computed(() => STATE_LABELS[this.call.state()]);
+  protected readonly controlsVisible = signal(true);
+
+  private readonly remote = viewChild.required<ElementRef<HTMLVideoElement>>('remote');
+  private readonly controls = viewChild('controls', { read: ElementRef });
+  private readonly isHandset = toSignal(
+    inject(BreakpointObserver)
+      .observe(Breakpoints.Handset)
+      .pipe(map((r) => r.matches)),
+    { initialValue: false },
+  );
+  /** Desktop + connected: the controls fade out when you stop moving the mouse. */
+  private readonly autoHide = computed(() => this.call.state() === 'in-call' && !this.isHandset());
+
+  private started = false;
+  private hideTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     // When the other person's stream arrives (pc.ontrack), show it.
@@ -147,16 +98,51 @@ export class RoomComponent implements OnInit {
       if (stream) void this.playRemote();
     });
 
-    // Leaving the page any other way (back button, nav link) also hangs up.
+    // Entering / leaving "in-call" (re)starts the auto-hide timer.
+    effect(() => {
+      this.autoHide();
+      untracked(() => this.revealControls());
+    });
+
+    this.call.notices$.pipe(takeUntilDestroyed()).subscribe((n) => {
+      this.snackBar.open(n.kind === 'peer-joined' ? `${n.name} joined` : `${n.name} left`, undefined, { duration: 3000 });
+    });
+
     inject(DestroyRef).onDestroy(() => {
-      if (this.call.state() !== 'ended') this.call.hangUp();
+      this.clearHideTimer();
+      // Back button, nav link, closed route…: leaving the page hangs up.
+      if (this.started && this.call.state() !== 'ended') this.call.hangUp();
     });
   }
 
   ngOnInit(): void {
-    // Opened the link directly without a name? Use a placeholder for now
-    // (Milestone 4 sends nameless visitors to the lobby first).
-    void this.call.start(this.id(), readStoredName() || 'Guest');
+    const roomId = this.roomId();
+    if (!roomId) return; // broken link: the template explains it
+
+    const name = readStoredName();
+    if (!name) {
+      // The other person should see a real name, so ask for one first.
+      // The lobby pre-fills this room's code.
+      void this.router.navigate(['/call'], { queryParams: { code: roomId }, replaceUrl: true });
+      return;
+    }
+    this.started = true;
+    void this.call.start(roomId, name);
+  }
+
+  protected hangUp(): void {
+    this.call.hangUp();
+    // Back to the lobby with this room pre-filled: rejoining is one click.
+    void this.router.navigate(['/call'], { queryParams: { code: this.roomId() } });
+  }
+
+  protected retry(): void {
+    const roomId = this.roomId();
+    if (roomId) void this.call.start(roomId, readStoredName());
+  }
+
+  protected backToLobby(): void {
+    void this.router.navigate(['/call']);
   }
 
   protected async playRemote(): Promise<void> {
@@ -164,13 +150,30 @@ export class RoomComponent implements OnInit {
       await this.remote().nativeElement.play();
       this.needsClick.set(false);
     } catch {
-      // NotAllowedError: autoplay with sound was blocked until the user clicks.
+      // NotAllowedError: autoplay with sound is blocked until the user clicks.
       this.needsClick.set(true);
     }
   }
 
-  protected hangUp(): void {
-    this.call.hangUp();
-    void this.router.navigate(['/call']);
+  /** Any activity shows the controls again and restarts the 3 s timer. */
+  @HostListener('mousemove')
+  @HostListener('touchstart')
+  @HostListener('keydown')
+  @HostListener('focusin')
+  protected revealControls(): void {
+    this.controlsVisible.set(true);
+    this.clearHideTimer();
+    if (!this.autoHide()) return;
+    this.hideTimer = setTimeout(() => {
+      this.hideTimer = null;
+      // Never hide the buttons from someone using the keyboard on them.
+      const focusInside = this.controls()?.nativeElement.contains(document.activeElement);
+      if (!focusInside) this.controlsVisible.set(false);
+    }, CONTROLS_HIDE_DELAY_MS);
+  }
+
+  private clearHideTimer(): void {
+    if (this.hideTimer) clearTimeout(this.hideTimer);
+    this.hideTimer = null;
   }
 }

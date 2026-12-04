@@ -1,0 +1,99 @@
+:host {
+  display: block;
+  flex: 1;
+  min-height: 0;
+}
+
+.room {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+}
+
+.remote {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain; // desktop: show the whole picture
+
+  @media (max-width: 599px) {
+    object-fit: cover; // phone: fill the screen
+  }
+
+  &.hidden {
+    visibility: hidden;
+  }
+}
+
+.center {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.card {
+  width: min(440px, calc(100vw - 32px));
+}
+
+.message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  font: var(--mat-sys-title-medium);
+  text-align: center;
+}
+
+.error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(480px, 100vw);
+}
+
+.banner,
+.pill {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: rgb(0 0 0 / 55%);
+  font: var(--mat-sys-label-large);
+}
+
+.banner {
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--mat-sys-error);
+  color: var(--mat-sys-on-error);
+}
+
+.pip {
+  position: absolute;
+  right: 12px;
+  bottom: 100px;
+  width: clamp(96px, 26vw, 240px);
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 50%);
+  cursor: grab;
+  touch-action: none;
+  z-index: 2;
+}
+
+.controls {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 3;
+  background: linear-gradient(transparent, rgb(0 0 0 / 50%));
+  transition: opacity 300ms;
+
+  &.faded {
+    opacity: 0;
+    pointer-events: none;
+  }
+}

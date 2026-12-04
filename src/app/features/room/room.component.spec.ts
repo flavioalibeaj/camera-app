@@ -1,24 +1,25 @@
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { provideRouter, Router } from '@angular/router';
-import { CallService, CallState } from '../../core/services/call.service';
+import { Subject } from 'rxjs';
+import { CameraError } from '../../core/services/camera.service';
+import { CallNotice, CallService, CallState } from '../../core/services/call.service';
 import { MediaService } from '../../core/services/media.service';
 import { PeerConnectionService } from '../../core/services/peer-connection.service';
 import { NAME_STORAGE_KEY } from '../../core/utils/display-name.util';
-import { RoomComponent } from './room.component';
+import { CONTROLS_HIDE_DELAY_MS, RoomComponent } from './room.component';
 
 class FakeCall {
   state = signal<CallState>('idle');
   peerName = signal<string | null>(null);
+  notices$ = new Subject<CallNotice>();
   start = vi.fn(async () => undefined);
   hangUp = vi.fn(() => this.state.set('ended'));
 }
 
 class FakePeer {
   remoteStream = signal<MediaStream | null>(null);
-  connectionState = signal<RTCPeerConnectionState>('new');
-  iceConnectionState = signal<RTCIceConnectionState>('new');
-  signalingState = signal<RTCSignalingState>('stable');
 }
 
 class FakeMedia {
@@ -26,6 +27,7 @@ class FakeMedia {
   micEnabled = signal(true);
   camEnabled = signal(true);
   starting = signal(false);
+  error = signal<CameraError | null>(null);
   hasAudio = computed(() => true);
   toggleMic = vi.fn();
   toggleCamera = vi.fn();
@@ -34,73 +36,173 @@ class FakeMedia {
 describe('RoomComponent', () => {
   let fixture: ComponentFixture<RoomComponent>;
   let call: FakeCall;
+  let media: FakeMedia;
+  let snack: { open: ReturnType<typeof vi.fn> };
   let navigate: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
     localStorage.clear();
+    localStorage.setItem(NAME_STORAGE_KEY, 'Alice');
     call = new FakeCall();
+    media = new FakeMedia();
+    snack = { open: vi.fn() };
     await TestBed.configureTestingModule({
       imports: [RoomComponent],
       providers: [
         provideRouter([]),
         { provide: CallService, useValue: call },
         { provide: PeerConnectionService, useClass: FakePeer },
-        { provide: MediaService, useClass: FakeMedia },
+        { provide: MediaService, useValue: media },
+        { provide: MatSnackBar, useValue: snack },
       ],
     }).compileComponents();
     navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   });
 
-  afterEach(() => localStorage.clear());
+  afterEach(() => {
+    localStorage.clear();
+    vi.useRealTimers();
+  });
 
-  function create(): void {
+  function create(id = 'abc-defg-hij'): void {
     fixture = TestBed.createComponent(RoomComponent);
-    fixture.componentRef.setInput('id', 'abc-defg-hij');
+    fixture.componentRef.setInput('id', id);
     fixture.detectChanges();
   }
 
-  const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+  function setState(state: CallState): void {
+    call.state.set(state);
+    fixture.detectChanges();
+  }
+
+  const el = () => fixture.nativeElement as HTMLElement;
+  const q = (selector: string) => el().querySelector(selector);
 
   it('starts the call with the room id and the remembered name', () => {
-    localStorage.setItem(NAME_STORAGE_KEY, 'Alice');
     create();
     expect(call.start).toHaveBeenCalledWith('abc-defg-hij', 'Alice');
   });
 
-  it('falls back to "Guest" without a remembered name', () => {
+  it('shows the waiting card with the room link while waiting', () => {
     create();
-    expect(call.start).toHaveBeenCalledWith('abc-defg-hij', 'Guest');
+    setState('waiting');
+
+    expect(q('app-waiting-card')).toBeTruthy();
+    expect((q('app-waiting-card input') as HTMLInputElement).value).toBe(`${location.origin}/room/abc-defg-hij`);
+    expect(q('app-call-controls')).toBeTruthy(); // can mute / hang up while waiting
   });
 
-  it('shows the call state and the other person’s name', () => {
+  it('shows the controls and your PiP tile in a call, without the waiting card', () => {
     create();
-    call.state.set('waiting');
-    fixture.detectChanges();
-    expect(text()).toContain('Waiting for someone to join');
-
-    call.state.set('in-call');
     call.peerName.set('Bob');
-    fixture.detectChanges();
-    expect(text()).toContain('Connected');
-    expect(text()).toContain('with Bob');
+    setState('in-call');
+
+    expect(q('app-call-controls')).toBeTruthy();
+    expect(q('app-local-preview.pip')).toBeTruthy();
+    expect(q('app-waiting-card')).toBeNull();
+    expect(q('.pill')?.textContent).toContain('Bob');
+    expect(q('video.remote')?.classList).not.toContain('hidden');
   });
 
-  it('Hang up hangs up and returns to the lobby', () => {
+  it('shows who left, then the waiting card again', () => {
     create();
-    (fixture.nativeElement.querySelector('[aria-label="Hang up"]') as HTMLButtonElement).click();
+    call.peerName.set('Bob');
+    setState('peer-left');
+    expect(el().textContent).toContain('Bob left');
+
+    setState('waiting');
+    expect(q('app-waiting-card')).toBeTruthy();
+  });
+
+  it('Hang up hangs up and returns to the lobby with the room pre-filled', () => {
+    create();
+    setState('in-call');
+    (q('[aria-label="Hang up"]') as HTMLButtonElement).click();
 
     expect(call.hangUp).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith(['/call'], { queryParams: { code: 'abc-defg-hij' } });
+  });
+
+  it('room-full shows a card with Back to lobby (and no controls)', () => {
+    create();
+    setState('room-full');
+
+    expect(el().textContent).toContain('This room is full');
+    expect(q('app-call-controls')).toBeNull();
+    [...el().querySelectorAll('button')].find((b) => b.textContent?.includes('Back to lobby'))!.click();
     expect(navigate).toHaveBeenCalledWith(['/call']);
   });
 
-  it('leaving the page hangs up (but not twice)', () => {
+  it('a camera error shows the permission card, and Retry restarts the call', () => {
     create();
+    media.error.set('permission-denied');
+    setState('error');
+
+    expect(q('app-permission-card')?.textContent).toContain('Camera access is blocked');
+    [...el().querySelectorAll('app-permission-card button')][0]!.dispatchEvent(new Event('click'));
+    expect(call.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('an invalid room id explains the problem and never starts a call', () => {
+    create('NOT VALID!');
+
+    expect(el().textContent).toContain("That's not a valid room link");
+    expect(call.start).not.toHaveBeenCalled();
+    fixture.destroy();
+    expect(call.hangUp).not.toHaveBeenCalled();
+  });
+
+  it('a visitor without a name is sent to the lobby with the code filled in', () => {
+    localStorage.clear();
+    create();
+
+    expect(call.start).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/call'], { queryParams: { code: 'abc-defg-hij' }, replaceUrl: true });
+    fixture.destroy();
+    expect(call.hangUp).not.toHaveBeenCalled();
+  });
+
+  it('turns joined/left notices into snackbars', () => {
+    create();
+    call.notices$.next({ kind: 'peer-joined', name: 'Bob' });
+    call.notices$.next({ kind: 'peer-left', name: 'Bob' });
+
+    expect(snack.open).toHaveBeenNthCalledWith(1, 'Bob joined', undefined, expect.anything());
+    expect(snack.open).toHaveBeenNthCalledWith(2, 'Bob left', undefined, expect.anything());
+  });
+
+  it('leaving the page hangs up once', () => {
+    create();
+    setState('in-call');
     fixture.destroy();
     expect(call.hangUp).toHaveBeenCalledTimes(1);
+  });
 
+  it('on desktop the controls fade after 3 s in a call and come back on mouse movement', () => {
+    vi.useFakeTimers();
     create();
-    (fixture.nativeElement.querySelector('[aria-label="Hang up"]') as HTMLButtonElement).click();
-    fixture.destroy();
-    expect(call.hangUp).toHaveBeenCalledTimes(2); // once per room visit
+    setState('in-call');
+    TestBed.tick(); // let the auto-hide effect run
+    const controls = () => q('app-call-controls')!;
+    expect(controls().classList).not.toContain('faded');
+
+    vi.advanceTimersByTime(CONTROLS_HIDE_DELAY_MS);
+    fixture.detectChanges();
+    expect(controls().classList).toContain('faded');
+
+    el().dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    fixture.detectChanges();
+    expect(controls().classList).not.toContain('faded');
+  });
+
+  it('never hides the controls while waiting', () => {
+    vi.useFakeTimers();
+    create();
+    setState('waiting');
+    TestBed.tick();
+    vi.advanceTimersByTime(CONTROLS_HIDE_DELAY_MS * 2);
+    fixture.detectChanges();
+
+    expect(q('app-call-controls')!.classList).not.toContain('faded');
   });
 });
