@@ -1,0 +1,22 @@
+{
+  // Server-only TypeScript config. Angular's tsconfig files only include src/**,
+  // so the two projects never compile each other's code.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "rootDir": "src",
+    "outDir": "dist",
+    "sourceMap": true
+  },
+  "include": ["src/**/*.ts"],
+  // Tests run through Vitest, not tsc, so keep them out of the build output.
+  "exclude": ["src/**/*.test.ts", "test"]
+}
