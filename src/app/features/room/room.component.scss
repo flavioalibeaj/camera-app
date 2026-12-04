@@ -4,6 +4,19 @@
   min-height: 0;
 }
 
+.container {
+  height: 100%;
+  background: #000;
+}
+
+.chat-nav {
+  width: 360px;
+
+  @media (max-width: 599px) {
+    width: 100%; // phone: the chat takes the whole screen
+  }
+}
+
 .room {
   position: relative;
   height: 100%;

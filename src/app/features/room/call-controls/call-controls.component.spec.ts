@@ -2,6 +2,7 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { BehaviorSubject, map } from 'rxjs';
+import { ChatService } from '../../../core/services/chat.service';
 import { MediaService } from '../../../core/services/media.service';
 import { CallControlsComponent } from './call-controls.component';
 
@@ -24,18 +25,28 @@ class FakeMedia {
   stopScreenShare = vi.fn(async () => this.screenStream.set(null));
 }
 
+class FakeChat {
+  channelOpen = signal(false);
+  panelOpen = signal(false);
+  unread = signal(0);
+  togglePanel = vi.fn(() => this.panelOpen.update((v) => !v));
+}
+
 describe('CallControlsComponent', () => {
   let fixture: ComponentFixture<CallControlsComponent>;
   let media: FakeMedia;
   let mobile: BehaviorSubject<boolean>;
+  let chat: FakeChat;
 
   beforeEach(async () => {
     media = new FakeMedia();
     mobile = new BehaviorSubject(false);
+    chat = new FakeChat();
     await TestBed.configureTestingModule({
       imports: [CallControlsComponent],
       providers: [
         { provide: MediaService, useValue: media },
+        { provide: ChatService, useValue: chat },
         { provide: BreakpointObserver, useValue: { observe: () => mobile.pipe(map((matches) => ({ matches }))) } },
       ],
     }).compileComponents();
@@ -76,6 +87,30 @@ describe('CallControlsComponent', () => {
     byLabel('Hang up')!.click();
 
     expect(spy).toHaveBeenCalled();
+  });
+
+  describe('chat', () => {
+    it('appears once the data channel is open', () => {
+      expect(byLabel('Open chat')).toBeNull();
+      chat.channelOpen.set(true);
+      fixture.detectChanges();
+      expect(byLabel('Open chat')).toBeTruthy();
+    });
+
+    it('shows and says the unread count, and toggles the panel', () => {
+      chat.channelOpen.set(true);
+      chat.unread.set(2);
+      fixture.detectChanges();
+
+      const button = byLabel('Open chat (2 unread)')!;
+      expect(button.querySelector('.mat-badge-content')?.textContent).toContain('2');
+
+      button.click();
+      chat.unread.set(0);
+      fixture.detectChanges();
+      expect(chat.togglePanel).toHaveBeenCalled();
+      expect(byLabel('Close chat')!.getAttribute('aria-pressed')).toBe('true');
+    });
   });
 
   describe('share screen', () => {

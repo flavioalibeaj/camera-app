@@ -1,77 +1,96 @@
-<div class="room">
-  <!--
-    The REMOTE video is NOT muted: we want to hear the other person.
-    It stays in the DOM (hidden) so the stream can start before it's shown.
-  -->
-  <video #remote class="remote" [class.hidden]="!showRemote()" autoplay playsinline aria-label="The other person's video"></video>
+<!--
+  The chat lives in a side panel (desktop: beside the video; phone: over it,
+  full width). Esc or the close button closes it.
+-->
+<mat-sidenav-container class="container" [hasBackdrop]="false">
+  <mat-sidenav
+    class="chat-nav"
+    position="end"
+    [mode]="isHandset() ? 'over' : 'side'"
+    [opened]="chat.panelOpen()"
+    (closedStart)="chat.closePanel()"
+    (openedChange)="$event && chatPanel.focusInput()"
+  >
+    <app-chat-panel #chatPanel />
+  </mat-sidenav>
 
-  @if (!roomId()) {
-    <mat-card appearance="outlined" class="center card" role="alert">
-      <mat-card-header><mat-card-title>That's not a valid room link</mat-card-title></mat-card-header>
-      <mat-card-content><p>Check the link, or start a new call from the lobby.</p></mat-card-content>
-      <mat-card-actions align="end"><button mat-flat-button (click)="backToLobby()">Back to lobby</button></mat-card-actions>
-    </mat-card>
-  } @else {
-    @switch (call.state()) {
-      @case ('waiting') {
-        <app-waiting-card class="center" [link]="link()" />
-      }
-      @case ('connecting') {
-        <div class="center message" role="status">
-          <mat-progress-spinner mode="indeterminate" diameter="40" />
-          <span>Connecting to {{ peerLabel() }}…</span>
-        </div>
-      }
-      @case ('peer-left') {
-        <div class="center message" role="status">{{ peerLabel() }} left</div>
-      }
-      @case ('reconnecting') {
-        <div class="banner" role="status">Connection lost. Reconnecting…</div>
-      }
-      @case ('room-full') {
+  <mat-sidenav-content>
+    <div class="room">
+      <!--
+        The REMOTE video is NOT muted: we want to hear the other person.
+        It stays in the DOM (hidden) so the stream can start before it's shown.
+      -->
+      <video #remote class="remote" [class.hidden]="!showRemote()" autoplay playsinline aria-label="The other person's video"></video>
+
+      @if (!roomId()) {
         <mat-card appearance="outlined" class="center card" role="alert">
-          <mat-card-header><mat-card-title>This room is full</mat-card-title></mat-card-header>
-          <mat-card-content><p>Calls are 1-to-1, and two people are already here. Ask for a new link, or start your own call.</p></mat-card-content>
+          <mat-card-header><mat-card-title>That's not a valid room link</mat-card-title></mat-card-header>
+          <mat-card-content><p>Check the link, or start a new call from the lobby.</p></mat-card-content>
           <mat-card-actions align="end"><button mat-flat-button (click)="backToLobby()">Back to lobby</button></mat-card-actions>
         </mat-card>
+      } @else {
+        @switch (call.state()) {
+          @case ('waiting') {
+            <app-waiting-card class="center" [link]="link()" />
+          }
+          @case ('connecting') {
+            <div class="center message" role="status">
+              <mat-progress-spinner mode="indeterminate" diameter="40" />
+              <span>Connecting to {{ peerLabel() }}…</span>
+            </div>
+          }
+          @case ('peer-left') {
+            <div class="center message" role="status">{{ peerLabel() }} left</div>
+          }
+          @case ('reconnecting') {
+            <div class="banner" role="status">Connection lost. Reconnecting…</div>
+          }
+          @case ('room-full') {
+            <mat-card appearance="outlined" class="center card" role="alert">
+              <mat-card-header><mat-card-title>This room is full</mat-card-title></mat-card-header>
+              <mat-card-content><p>Calls are 1-to-1, and two people are already here. Ask for a new link, or start your own call.</p></mat-card-content>
+              <mat-card-actions align="end"><button mat-flat-button (click)="backToLobby()">Back to lobby</button></mat-card-actions>
+            </mat-card>
+          }
+          @case ('error') {
+            <div class="center error">
+              <app-permission-card [error]="media.error()" (retry)="retry()" />
+              <button mat-button (click)="backToLobby()">Back to lobby</button>
+            </div>
+          }
+          <!-- Before join: waiting for camera/mic permission and getUserMedia(). -->
+          @case ('idle') {
+            <ng-container *ngTemplateOutlet="starting" />
+          }
+          @case ('getting-media') {
+            <ng-container *ngTemplateOutlet="starting" />
+          }
+          <!-- in-call: the remote video says it all. ended: we're navigating away. -->
+          @case ('in-call') {}
+          @case ('ended') {}
+        }
+        <ng-template #starting>
+          <div class="center message" role="status">
+            <mat-progress-spinner mode="indeterminate" diameter="40" />
+            <span>Starting your camera…</span>
+          </div>
+        </ng-template>
       }
-      @case ('error') {
-        <div class="center error">
-          <app-permission-card [error]="media.error()" (retry)="retry()" />
-          <button mat-button (click)="backToLobby()">Back to lobby</button>
-        </div>
+
+      @if (live()) {
+        @if (call.peerName() && call.state() === 'in-call') {
+          <div class="pill">{{ call.peerName() }}</div>
+        }
+
+        @if (needsClick()) {
+          <button mat-flat-button class="center" (click)="playRemote()"><mat-icon>volume_up</mat-icon> Click to start audio</button>
+        }
+
+        <!-- Your own video: small, mirrored, draggable anywhere inside the room. -->
+        <app-local-preview class="pip" [showControls]="false" cdkDrag cdkDragBoundary=".room" />
+
+        <app-call-controls #controls class="controls" [class.faded]="!controlsVisible()" (hangUp)="hangUp()" (flipFailed)="flipFailed()" />
       }
-      <!-- Before join: waiting for camera/mic permission and getUserMedia(). -->
-      @case ('idle') {
-        <ng-container *ngTemplateOutlet="starting" />
-      }
-      @case ('getting-media') {
-        <ng-container *ngTemplateOutlet="starting" />
-      }
-      <!-- in-call: the remote video says it all. ended: we're navigating away. -->
-      @case ('in-call') {}
-      @case ('ended') {}
-    }
-    <ng-template #starting>
-      <div class="center message" role="status">
-        <mat-progress-spinner mode="indeterminate" diameter="40" />
-        <span>Starting your camera…</span>
-      </div>
-    </ng-template>
-  }
-
-  @if (live()) {
-    @if (call.peerName() && call.state() === 'in-call') {
-      <div class="pill">{{ call.peerName() }}</div>
-    }
-
-    @if (needsClick()) {
-      <button mat-flat-button class="center" (click)="playRemote()"><mat-icon>volume_up</mat-icon> Click to start audio</button>
-    }
-
-    <!-- Your own video: small, mirrored, draggable anywhere inside the room. -->
-    <app-local-preview class="pip" [showControls]="false" cdkDrag cdkDragBoundary=".room" />
-
-    <app-call-controls #controls class="controls" [class.faded]="!controlsVisible()" (hangUp)="hangUp()" (flipFailed)="flipFailed()" />
-  }
-</div>
+    </div>
+  </mat-sidenav-content>
+</mat-sidenav-container>

@@ -21,10 +21,12 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
 import { map } from 'rxjs';
 import { CallService, CallState } from '../../core/services/call.service';
+import { ChatService } from '../../core/services/chat.service';
 import { MediaService } from '../../core/services/media.service';
 import { PeerConnectionService } from '../../core/services/peer-connection.service';
 import { WakeLockService } from '../../core/services/wake-lock.service';
@@ -33,6 +35,7 @@ import { parseRoomCode } from '../../core/utils/room-id.util';
 import { LocalPreviewComponent } from '../../shared/local-preview/local-preview.component';
 import { PermissionCardComponent } from '../../shared/permission-card/permission-card.component';
 import { CallControlsComponent } from './call-controls/call-controls.component';
+import { ChatPanelComponent } from './chat-panel/chat-panel.component';
 import { WaitingCardComponent } from './waiting-card/waiting-card.component';
 
 /** States in which you are "in the room" and the call UI is shown. */
@@ -49,9 +52,11 @@ export const CONTROLS_HIDE_DELAY_MS = 3000;
     MatCardModule,
     MatIconModule,
     MatProgressSpinnerModule,
+    MatSidenavModule,
     LocalPreviewComponent,
     PermissionCardComponent,
     CallControlsComponent,
+    ChatPanelComponent,
     WaitingCardComponent,
   ],
   templateUrl: './room.component.html',
@@ -62,6 +67,7 @@ export class RoomComponent implements OnInit {
   protected readonly call = inject(CallService);
   protected readonly peer = inject(PeerConnectionService);
   protected readonly media = inject(MediaService);
+  protected readonly chat = inject(ChatService);
   private readonly router = inject(Router);
   private readonly snackBar = inject(MatSnackBar);
   private readonly wakeLock = inject(WakeLockService);
@@ -80,7 +86,7 @@ export class RoomComponent implements OnInit {
 
   private readonly remote = viewChild.required<ElementRef<HTMLVideoElement>>('remote');
   private readonly controls = viewChild('controls', { read: ElementRef });
-  private readonly isHandset = toSignal(
+  protected readonly isHandset = toSignal(
     inject(BreakpointObserver)
       .observe(Breakpoints.Handset)
       .pipe(map((r) => r.matches)),

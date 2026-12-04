@@ -1,0 +1,42 @@
+<header class="header">
+  <h2 class="title">Chat</h2>
+  <button mat-icon-button (click)="chat.closePanel()" aria-label="Close chat" matTooltip="Close">
+    <mat-icon>close</mat-icon>
+  </button>
+</header>
+
+<!-- role="log" + aria-live: screen readers announce new messages as they arrive. -->
+<div #list class="list" role="log" aria-live="polite" aria-label="Chat messages">
+  @for (m of chat.messages(); track m.id) {
+    <div class="message" [class.mine]="m.mine">
+      <div class="meta">{{ m.mine ? 'You' : m.from }} · {{ m.sentAt | date: 'HH:mm' }}</div>
+      <!-- {{ }} escapes HTML: a message can never inject markup. -->
+      <div class="bubble">{{ m.text }}</div>
+    </div>
+  } @empty {
+    <p class="empty">Messages go straight to {{ peerLabel() }} and disappear when the call ends.</p>
+  }
+</div>
+
+<form class="composer" (submit)="send($event)">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="field">
+    <textarea
+      matInput
+      #input
+      rows="2"
+      [value]="draft()"
+      (input)="draft.set(input.value)"
+      (keydown.enter)="onEnter($event)"
+      [maxLength]="max"
+      [disabled]="!chat.channelOpen()"
+      [placeholder]="chat.channelOpen() ? 'Message' : 'Connecting…'"
+      aria-label="Message"
+    ></textarea>
+    @if (draft().length > max - 100) {
+      <mat-hint align="end">{{ draft().length }} / {{ max }}</mat-hint>
+    }
+  </mat-form-field>
+  <button mat-icon-button type="submit" [disabled]="!canSend()" aria-label="Send message" matTooltip="Send">
+    <mat-icon>send</mat-icon>
+  </button>
+</form>

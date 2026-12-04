@@ -5,6 +5,8 @@ import { provideRouter, Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import { CameraError } from '../../core/services/camera.service';
 import { CallNotice, CallService, CallState } from '../../core/services/call.service';
+import { ChatEntry, ChatService } from '../../core/services/chat.service';
+import type { RemoteMediaState } from '../../core/models/data-message';
 import { MediaService } from '../../core/services/media.service';
 import { PeerConnectionService } from '../../core/services/peer-connection.service';
 import { WakeLockService } from '../../core/services/wake-lock.service';
@@ -39,10 +41,22 @@ class FakeMedia {
   toggleCamera = vi.fn();
 }
 
+class FakeChat {
+  messages = signal<ChatEntry[]>([]);
+  unread = signal(0);
+  panelOpen = signal(false);
+  channelOpen = signal(false);
+  remoteState = signal<RemoteMediaState | null>(null);
+  send = vi.fn(() => true);
+  closePanel = vi.fn(() => this.panelOpen.set(false));
+  togglePanel = vi.fn(() => this.panelOpen.update((v) => !v));
+}
+
 describe('RoomComponent', () => {
   let fixture: ComponentFixture<RoomComponent>;
   let call: FakeCall;
   let media: FakeMedia;
+  let chat: FakeChat;
   let snack: { open: ReturnType<typeof vi.fn> };
   let navigate: ReturnType<typeof vi.spyOn>;
   let wakeLock: { acquire: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
@@ -52,6 +66,7 @@ describe('RoomComponent', () => {
     localStorage.setItem(NAME_STORAGE_KEY, 'Alice');
     call = new FakeCall();
     media = new FakeMedia();
+    chat = new FakeChat();
     snack = { open: vi.fn() };
     wakeLock = { acquire: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
     await TestBed.configureTestingModule({
@@ -61,6 +76,7 @@ describe('RoomComponent', () => {
         { provide: CallService, useValue: call },
         { provide: PeerConnectionService, useClass: FakePeer },
         { provide: MediaService, useValue: media },
+        { provide: ChatService, useValue: chat },
         { provide: MatSnackBar, useValue: snack },
         { provide: WakeLockService, useValue: wakeLock },
       ],
@@ -125,6 +141,21 @@ describe('RoomComponent', () => {
       setState(state);
       expect(starting(), state).toBe(false);
     }
+  });
+
+  it('opens the chat panel from the chat button', async () => {
+    create();
+    chat.channelOpen.set(true);
+    setState('in-call');
+    expect(q('mat-sidenav')?.classList).not.toContain('mat-drawer-opened');
+
+    (q('[aria-label="Open chat"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(chat.togglePanel).toHaveBeenCalled();
+    expect(q('mat-sidenav')?.classList).toContain('mat-drawer-opened');
+    expect(q('mat-sidenav app-chat-panel')).toBeTruthy();
   });
 
   it('shows who left, then the waiting card again', () => {

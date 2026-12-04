@@ -1,19 +1,21 @@
 import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
 import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { map } from 'rxjs';
+import { ChatService } from '../../../core/services/chat.service';
 import { MediaService } from '../../../core/services/media.service';
 
 /**
  * The round buttons at the bottom of the call.
- * Coming later: chat (M7), snapshot + record (M9).
+ * Coming later: snapshot + record (M9).
  */
 @Component({
   selector: 'app-call-controls',
-  imports: [MatButtonModule, MatIconModule, MatTooltipModule],
+  imports: [MatBadgeModule, MatButtonModule, MatIconModule, MatTooltipModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { role: 'toolbar', 'aria-label': 'Call controls' },
   template: `
@@ -69,6 +71,23 @@ import { MediaService } from '../../../core/services/media.service';
       </button>
     }
 
+    <!-- Chat: only once the data channel is open (there's someone to talk to). -->
+    @if (chat.channelOpen()) {
+      <button
+        mat-fab
+        class="control"
+        [class.active]="chat.panelOpen()"
+        (click)="chat.togglePanel()"
+        [matBadge]="chat.unread()"
+        [matBadgeHidden]="chat.unread() === 0"
+        [attr.aria-label]="chatLabel()"
+        [attr.aria-pressed]="chat.panelOpen()"
+        matTooltip="Chat"
+      >
+        <mat-icon>chat</mat-icon>
+      </button>
+    }
+
     <button mat-fab class="control hang-up" (click)="hangUp.emit()" aria-label="Hang up" matTooltip="Hang up">
       <mat-icon>call_end</mat-icon>
     </button>
@@ -100,6 +119,7 @@ import { MediaService } from '../../../core/services/media.service';
 })
 export class CallControlsComponent {
   protected readonly media = inject(MediaService);
+  protected readonly chat = inject(ChatService);
   readonly hangUp = output<void>();
   /** The other camera couldn't be opened (the previous one is back). */
   readonly flipFailed = output<void>();
@@ -116,6 +136,12 @@ export class CallControlsComponent {
    * whether they face "front" or "back", so `facingMode` can't pick between them.
    */
   protected readonly canFlip = computed(() => this.isMobile() && this.media.hasMultipleCameras());
+  /** The badge is visual: the count is also spoken, in the label. */
+  protected readonly chatLabel = computed(() => {
+    if (this.chat.panelOpen()) return 'Close chat';
+    const unread = this.chat.unread();
+    return unread ? `Open chat (${unread} unread)` : 'Open chat';
+  });
   /** Desktop only (spec): phones have no `getDisplayMedia`, and tablets rarely do. */
   protected readonly canShare = computed(() => this.media.canScreenShare && !this.isMobile());
 
