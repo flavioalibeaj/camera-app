@@ -26,7 +26,7 @@ import { MediaType } from '../../core/models/media-item.model';
 import { CameraService, RecordingResult, Resolution } from '../../core/services/camera.service';
 import { MediaStorageService } from '../../core/services/media-storage.service';
 import { DurationPipe } from '../../shared/pipes/duration.pipe';
-import { PermissionCardComponent } from './permission-card/permission-card.component';
+import { PermissionCardComponent } from '../../shared/permission-card/permission-card.component';
 
 export type CaptureMode = 'photo' | 'video';
 

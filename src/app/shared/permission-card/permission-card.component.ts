@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
-import { CameraError, CameraPermission } from '../../../core/services/camera.service';
+import { CameraError, CameraPermission } from '../../core/services/camera.service';
 
 interface CardContent {
   icon: string;
