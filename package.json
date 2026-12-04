@@ -3,7 +3,10 @@
   "version": "0.0.0",
   "scripts": {
     "ng": "ng",
-    "start": "ng serve",
+    "start": "ng serve --proxy-config proxy.conf.json",
+    "start:https": "ng serve --ssl --host 0.0.0.0 --proxy-config proxy.conf.json",
+    "dev": "concurrently -n server,client \"npm --prefix server run dev\" \"npm start\"",
+    "dev:https": "concurrently -n server,client \"npm --prefix server run dev\" \"npm run start:https\"",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test"
@@ -22,6 +25,7 @@
     "@angular/service-worker": "^22.3.0",
     "idb": "^8.0.4",
     "rxjs": "~7.8.0",
+    "socket.io-client": "^4.8.4",
     "tslib": "^2.3.0",
     "uuid": "^14.0.3"
   },
@@ -29,6 +33,7 @@
     "@angular/build": "^22.3.0",
     "@angular/cli": "^22.3.0",
     "@angular/compiler-cli": "^22.3.0",
+    "concurrently": "^10.1.0",
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.0.0",
     "prettier": "^3.8.1",
