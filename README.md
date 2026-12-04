@@ -124,3 +124,44 @@ These are choices made where the spec was silent, unclear, or didn't match the i
 17. **Data model additions.** `MediaMeta` (optional `save()` metadata) and `StorageUsage` types live next to `MediaItem`. `CameraService` also exposes `starting` and `hasAudio` signals and a `setResolution()` method.
 18. **`strict: true` and `strictTemplates: true`** are set explicitly in `tsconfig.json`.
 19. **Camera snackbars appear at the top.** At the default bottom-centre position they covered the mode toggle and shutter for several seconds after every capture. Gallery snackbars ("Deleted" / Undo) stay at the bottom.
+
+## 8. Video chat (in progress)
+
+A 1-to-1 video call feature is being added to this app with **raw WebRTC** (no wrapper libraries), following `ANGULAR_VIDEO_CHAT_SPEC.md` milestone by milestone. Each milestone is tagged in git (`milestone-0`, `milestone-1`, …).
+
+### How the pieces fit
+
+- **This Angular app** is the client.
+- **`server/`** is a small Node + Socket.IO **signaling server** on port 3001. It only passes small JSON messages (offers, answers, ICE candidates) between the two browsers. Audio and video never go through it.
+- **`proxy.conf.json`** makes `ng serve` forward `/socket.io` (including WebSockets) to the server. The browser only ever talks to its own origin, so there is no CORS setup and, later over HTTPS, no mixed-content errors.
+
+### Run it
+
+```bash
+npm install                    # client (repo root)
+npm --prefix server install    # signaling server
+npm run dev                    # starts server + client together
+```
+
+Then open <http://localhost:4200>. `npm run dev:https` does the same over HTTPS on your LAN, for phone testing.
+
+Checks:
+
+```bash
+npm test -- --watch=false        # client tests
+npm run build                    # client build
+npm --prefix server test         # server tests
+npm --prefix server run build    # server build
+```
+
+### Video chat decisions
+
+1. **One app, not a new repo.** The spec describes a fresh `video-chat/` repo with `client/` and `server/`. Instead, the video chat lives inside this camera app: the repo root *is* the client, and `server/` sits next to it. The spec's `npm --prefix client …` commands become plain `npm …` at the root, and `proxy.conf.json` is at the root.
+2. **Branch stays `master`.** The spec's `git init -b main` does not apply to an existing repo.
+3. **`.gitignore` rules are unanchored** (`node_modules/`, `dist/`, `.angular/`, `coverage/`), so `server/node_modules` and `server/dist` are ignored too. `.env*`, `*.pem` and `*.key` are ignored as well.
+4. **Server TypeScript is pinned to `~6.0`**, the version the Angular client uses, instead of the brand-new 7.x line. Its `tsconfig.json` is hand-written and short, instead of the `tsc --init` boilerplate.
+5. **`--passWithNoTests`** is on the server's test script only until the milestone 1 tests exist.
+6. **Planned for later milestones:**
+   - The call lobby will live at `/call` and rooms at `/room/:id`. `/` keeps redirecting to `/camera`.
+   - Call snapshots and recordings will reuse the existing `MediaStorageService` and gallery.
+   - The new call `MediaService` will reuse `mapCameraError` from `CameraService`.
