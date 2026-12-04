@@ -202,6 +202,66 @@ The server prints `🚪 join … (1/2)`, then `(2/2)`, `🚫 full`, and two `�
 
 The stream is **handed over** from the lobby to the room, so you start the call muted if you muted in the lobby. Leaving the lobby for anywhere else releases the camera.
 
+### How a call connects
+
+```
+ Browser A (caller)            Signaling server             Browser B (callee)
+ ──────────────────            ────────────────             ──────────────────
+ join room ───────────────────►  room: [A]
+                                 room: [A, B]  ◄──────────── join room
+ ◄──────── "peer-joined" ──────
+ createOffer()
+ setLocalDescription(offer)
+ offer ───────────────────────► relay ─────────────────────► setRemoteDescription(offer)
+                                                             createAnswer()
+                                                             setLocalDescription(answer)
+ setRemoteDescription(answer) ◄ relay ◄───────────────────── answer
+ ICE candidates  ◄────────────► relay ◄────────────────────► ICE candidates
+ ══════════════ direct peer-to-peer audio/video/data (via STUN, or TURN relay) ══════════════
+```
+
+- **Signaling** means passing small JSON messages through our Socket.IO server so the two browsers can find each other. The video **never** goes through it.
+- **SDP offer and answer.** SDP is a text description of what each side will send and can receive: tracks, codecs, the `chat` data channel, and encryption fingerprints.
+  - `setLocalDescription` means "this is my side".
+  - `setRemoteDescription` means "this is your side".
+  - When both sides have both, they agree on how to talk.
+- **ICE candidates** are possible network paths. Each browser discovers them one by one and sends each to the other side right away ("trickle ICE"). The browsers then test pairs of paths until one works.
+  - `host` is your LAN address.
+  - `srflx` is your public address, found by asking a **STUN** server (`stun.l.google.com`).
+  - `relay` is a **TURN** server that forwards the media. This is optional and covered later.
+- **Candidates can arrive before the offer**, because they travel separately. Adding one before `setRemoteDescription` throws, so `PeerConnectionService` queues early candidates and applies them right after. This is the most common beginner bug.
+- **Three state machines** are shown in the room, so you can watch the connection come alive:
+
+  | State | What it tracks | Typical path |
+  |---|---|---|
+  | `signalingState` | the offer/answer exchange | `stable` → `have-local-offer` (caller) or `have-remote-offer` (callee) → `stable` |
+  | `iceConnectionState` | the search for a working network path | `new` → `checking` → `connected` |
+  | `connectionState` | the overall result | `new` → `connecting` → `connected` |
+
+Every step is logged in DevTools → Console, with emoji prefixes:
+
+| Emoji | Step |
+|---|---|
+| 🚪 | join |
+| 👋 | peer joined or left |
+| 🆕 | new `RTCPeerConnection` |
+| 📤 / 📥 | send / receive an offer or answer |
+| 🧊 | ICE candidate |
+| ⏳ | candidate queued |
+| 🧭 / ❄️ / 🔗 | signaling, ICE, and connection state changes |
+| 🎥 | remote track arrived |
+| ✅ | in call |
+| 🛑 | connection closed |
+
+`chrome://webrtc-internals` shows the same flow from the browser's side.
+
+**Try it in two tabs.**
+1. Run `npm run dev`. In the first tab, open <http://localhost:4200/call>, enter a name, and click **New call**.
+2. Open the same URL in a second tab.
+3. Mute one tab, or wear headphones. Otherwise the two tabs feed each other's audio back and howl.
+
+**If the remote video stays black:** check for the 🎥 lines in the console. If they are missing, `ontrack` never fired. If the video is there but silent, the browser blocked autoplay with sound, so click **Click to start audio**.
+
 ### Video chat decisions
 
 1. **One app, not a new repo.** The spec describes a fresh `video-chat/` repo with `client/` and `server/`. Instead, the video chat lives inside this camera app: the repo root *is* the client, and `server/` sits next to it. The spec's `npm --prefix client …` commands become plain `npm …` at the root, and `proxy.conf.json` is at the root.
@@ -221,3 +281,12 @@ The stream is **handed over** from the lobby to the room, so you start the call 
 12. **The lobby's stream is handed to the room.** A root-level `MediaService` holds the stream, so it survives the route change. The lobby calls `stopAll()` on destroy unless it is navigating to a room.
 13. **`flip()` and `startScreenShare()` arrive in milestone 6** together with `replaceTrack`. Until then, `MediaService` only covers start, mute, camera off, and stop.
 14. **Room codes accept a pasted link.** `parseRoomCode()` takes `abc-defg-hij` or `https://…/room/abc-defg-hij`, trims it, and lowercases it. Codes are generated with `crypto.getRandomValues`, in the `xxx-xxxx-xxx` format.
+15. **The socket comes from an injection token** (`SOCKET_FACTORY`). Angular's Vitest builder bundles the test files, which makes module mocking (`vi.mock('socket.io-client')`) unreliable. A token lets tests pass in a fake socket instead. `RTCPeerConnection` is replaced in tests with `vi.stubGlobal`.
+16. **Re-join after a reconnect.** After Socket.IO reconnects, the server sees a new socket that is in no room. `SignalingService` sends `join` again on every `connect` while you are in a room. The other person gets `peer-left` followed by `peer-joined`, and a fresh connection is negotiated. `join` is only sent while connected, so Socket.IO's offline buffer can't send it twice.
+17. **Signals are processed one at a time.** `PeerConnectionService` chains every negotiation step (offer, answer, candidate) on a single promise. A candidate therefore can't be applied while the offer is still being set.
+18. **The data channel is created in milestone 3.** The offerer creates the `chat` channel before `createOffer()`, as spec 7.2 describes, so the offer includes it. Chat itself is built in milestone 7.
+19. **ICE restart.** When `iceConnectionState` becomes `failed`, only the side that made the offer calls `restartIce()` and sends a new offer, and only once per connection. If both sides re-offered at the same time, their offers would collide ("glare").
+20. **The peer-left delay is 3 seconds.** "The other person left" shows for 3 s, then the state returns to `waiting` on the same link.
+21. **Nameless visitors are called "Guest"** in milestone 3. Opening a room link directly, with no name stored, joins as "Guest" until milestone 4 adds a better flow.
+22. **The STUN server is hard-coded** in `RTC_CONFIG` for now. `environment.ts` with optional TURN comes later (spec section 9).
+23. **Autoplay fallback.** The remote video isn't muted, so the other person can be heard. Browsers may block autoplay with sound when a room link is opened directly, before any click on the page. When that happens, a **Click to start audio** button appears.
