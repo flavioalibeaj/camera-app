@@ -5,6 +5,7 @@ import { MAX_CHAT_LENGTH } from '../utils/data-message.util';
 import { ChatService } from './chat.service';
 import { MediaService } from './media.service';
 import { PeerConnectionService } from './peer-connection.service';
+import { RecorderService } from './recorder.service';
 
 /** Just enough of an RTCDataChannel: events + readyState + send(). */
 class FakeChannel extends EventTarget {
@@ -39,16 +40,19 @@ describe('ChatService', () => {
   let chat: ChatService;
   let media: FakeMedia;
   let dataChannel: ReturnType<typeof signal<RTCDataChannel | null>>;
+  let recording: ReturnType<typeof signal<boolean>>;
 
   beforeEach(() => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     localStorage.setItem(NAME_STORAGE_KEY, 'Alice');
     media = new FakeMedia();
     dataChannel = signal<RTCDataChannel | null>(null);
+    recording = signal(false);
     TestBed.configureTestingModule({
       providers: [
         { provide: MediaService, useValue: media },
         { provide: PeerConnectionService, useValue: { dataChannel } },
+        { provide: RecorderService, useValue: { recording } },
       ],
     });
     chat = TestBed.inject(ChatService);
@@ -80,15 +84,27 @@ describe('ChatService', () => {
 
     channel.open();
     TestBed.tick();
-    expect(channel.sent()).toEqual([{ type: 'state', mic: true, cam: true, screen: false }]);
+    expect(channel.sent()).toEqual([{ type: 'state', mic: true, cam: true, screen: false, recording: false }]);
 
     media.micEnabled.set(false);
     TestBed.tick();
-    expect(channel.sent().at(-1)).toEqual({ type: 'state', mic: false, cam: true, screen: false });
+    expect(channel.sent().at(-1)).toEqual({ type: 'state', mic: false, cam: true, screen: false, recording: false });
 
     media.screenStream.set({} as MediaStream);
     TestBed.tick();
-    expect(channel.sent().at(-1)).toEqual({ type: 'state', mic: false, cam: true, screen: true });
+    expect(channel.sent().at(-1)).toEqual({ type: 'state', mic: false, cam: true, screen: true, recording: false });
+  });
+
+  it('tells the other side when we start and stop recording', () => {
+    const channel = openChannel();
+
+    recording.set(true);
+    TestBed.tick();
+    expect(channel.sent().at(-1)).toEqual({ type: 'state', mic: true, cam: true, screen: false, recording: true });
+
+    recording.set(false);
+    TestBed.tick();
+    expect(channel.sent().at(-1)).toMatchObject({ recording: false });
   });
 
   it('handles a channel that is already open when it arrives (answerer side)', () => {
@@ -97,7 +113,7 @@ describe('ChatService', () => {
     connect(channel);
 
     expect(chat.channelOpen()).toBe(true);
-    expect(channel.sent()).toEqual([{ type: 'state', mic: true, cam: true, screen: false }]);
+    expect(channel.sent()).toEqual([{ type: 'state', mic: true, cam: true, screen: false, recording: false }]);
   });
 
   it('send() delivers JSON and shows the message as mine', () => {
@@ -146,9 +162,9 @@ describe('ChatService', () => {
 
   it('stores the remote state', () => {
     const channel = openChannel();
-    channel.receive(JSON.stringify({ type: 'state', mic: false, cam: true, screen: false }));
+    channel.receive(JSON.stringify({ type: 'state', mic: false, cam: true, screen: false, recording: false }));
 
-    expect(chat.remoteState()).toEqual({ mic: false, cam: true, screen: false });
+    expect(chat.remoteState()).toEqual({ mic: false, cam: true, screen: false, recording: false });
   });
 
   it('ignores invalid and duplicate messages', () => {
@@ -179,7 +195,7 @@ describe('ChatService', () => {
 
   it('when the call closes: no channel, no remote state, panel closed', () => {
     const channel = openChannel();
-    channel.receive(JSON.stringify({ type: 'state', mic: false, cam: false, screen: false }));
+    channel.receive(JSON.stringify({ type: 'state', mic: false, cam: false, screen: false, recording: false }));
     chat.openPanel();
 
     dataChannel.set(null);

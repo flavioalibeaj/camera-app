@@ -25,6 +25,11 @@ export interface MediaStateMessage {
   mic: boolean;
   cam: boolean;
   screen: boolean;
+  /**
+   * "I am recording this call." Shown to the other person: being recorded is
+   * something you should always know about (consent and courtesy).
+   */
+  recording: boolean;
 }
 
 export type DataMessage = ChatMessage | MediaStateMessage;

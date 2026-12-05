@@ -5,6 +5,7 @@ import { readStoredName } from '../utils/display-name.util';
 import { rtcLog } from '../utils/rtc-log';
 import { MediaService } from './media.service';
 import { PeerConnectionService } from './peer-connection.service';
+import { RecorderService } from './recorder.service';
 
 /** A chat line plus who wrote it, from our point of view. */
 export interface ChatEntry extends ChatMessage {
@@ -27,6 +28,7 @@ export interface ChatEntry extends ChatMessage {
 export class ChatService {
   private readonly peer = inject(PeerConnectionService);
   private readonly media = inject(MediaService);
+  private readonly recorder = inject(RecorderService);
 
   readonly messages = signal<ChatEntry[]>([]);
   /** Messages received while the panel was closed (the badge on the chat button). */
@@ -34,7 +36,7 @@ export class ChatService {
   readonly panelOpen = signal(false);
   /** Messages can only be sent once the channel is `open`. */
   readonly channelOpen = signal(false);
-  /** The other person's mic/camera/screen, as they last told us (null = unknown). */
+  /** The other person's mic/camera/screen/recording, as they last told us (null = unknown). */
   readonly remoteState = signal<RemoteMediaState | null>(null);
 
   private channel: RTCDataChannel | null = null;
@@ -48,12 +50,13 @@ export class ChatService {
     });
 
     // Tell the other side our state as soon as the channel opens, and again
-    // on every change (mute, camera off, screen share).
+    // on every change (mute, camera off, screen share, recording).
     effect(() => {
       const state: RemoteMediaState = {
         mic: this.media.micEnabled() && this.media.hasAudio(),
         cam: this.media.camEnabled() && this.media.hasVideo(),
         screen: this.media.sharing(),
+        recording: this.recorder.recording(),
       };
       if (this.channelOpen()) untracked(() => this.post({ type: 'state', ...state }));
     });
@@ -141,9 +144,9 @@ export class ChatService {
       return;
     }
     if (message.type === 'state') {
-      const { mic, cam, screen } = message;
-      rtcLog('📡', '[chat] remote state', { mic, cam, screen });
-      this.remoteState.set({ mic, cam, screen });
+      const { mic, cam, screen, recording } = message;
+      rtcLog('📡', '[chat] remote state', { mic, cam, screen, recording });
+      this.remoteState.set({ mic, cam, screen, recording });
       return;
     }
     if (this.messages().some((m) => m.id === message.id)) return; // duplicate

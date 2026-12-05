@@ -1,7 +1,7 @@
 import { MAX_CHAT_LENGTH, parseDataMessage } from './data-message.util';
 
 const chat = { type: 'chat', id: 'm1', from: 'Bob', text: 'Hi!', sentAt: 1_700_000_000_000 };
-const state = { type: 'state', mic: false, cam: true, screen: false };
+const state = { type: 'state', mic: false, cam: true, screen: false, recording: true };
 const json = (v: unknown) => JSON.stringify(v);
 
 describe('parseDataMessage', () => {
@@ -11,6 +11,11 @@ describe('parseDataMessage', () => {
 
   it('accepts a state message', () => {
     expect(parseDataMessage(json(state))).toEqual(state);
+  });
+
+  it('reads a missing "recording" (an older app) as not recording', () => {
+    const { recording: _, ...old } = state;
+    expect(parseDataMessage(json(old))).toEqual({ ...old, recording: false });
   });
 
   it('keeps only the known fields', () => {
@@ -30,6 +35,7 @@ describe('parseDataMessage', () => {
     ['a non-number time', json({ ...chat, sentAt: 'now' })],
     ['a string instead of a boolean', json({ ...state, mic: 'false' })],
     ['a state with a missing flag', json({ type: 'state', mic: true, cam: true })],
+    ['a non-boolean recording flag', json({ ...state, recording: 'yes' })],
   ])('rejects %s', (_, raw) => {
     expect(parseDataMessage(raw)).toBeNull();
   });

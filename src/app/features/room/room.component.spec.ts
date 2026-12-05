@@ -179,22 +179,22 @@ describe('RoomComponent', () => {
     });
 
     it('shows a mic-off icon when they are muted', () => {
-      remote({ mic: false, cam: true, screen: false });
+      remote({ mic: false, cam: true, screen: false, recording: false });
       expect(q('.pill [aria-label="Bob is muted"]')?.textContent).toContain('mic_off');
 
-      remote({ mic: true, cam: true, screen: false });
+      remote({ mic: true, cam: true, screen: false, recording: false });
       expect(q('[aria-label="Bob is muted"]')).toBeNull();
     });
 
     it('shows their initial instead of a black picture when their camera is off', () => {
-      remote({ mic: true, cam: false, screen: false });
+      remote({ mic: true, cam: false, screen: false, recording: false });
       expect(q('.cam-off')?.textContent).toContain('Bob turned the camera off');
       expect(q('.cam-off .avatar')?.textContent?.trim()).toBe('B');
     });
 
     it('shows a shared screen whole (contain), never cropped', () => {
       expect(q('video.remote')?.classList).not.toContain('screen');
-      remote({ mic: true, cam: false, screen: true });
+      remote({ mic: true, cam: false, screen: true, recording: false });
 
       expect(q('video.remote')?.classList).toContain('screen');
       expect(q('.cam-off')).toBeNull(); // the screen IS their video

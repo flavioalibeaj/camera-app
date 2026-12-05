@@ -31,9 +31,11 @@ export function parseDataMessage(raw: unknown): DataMessage | null {
   }
 
   if (value['type'] === 'state') {
-    const { mic, cam, screen } = value;
+    const { mic, cam, screen, recording = false } = value;
     if (typeof mic !== 'boolean' || typeof cam !== 'boolean' || typeof screen !== 'boolean') return null;
-    return { type: 'state', mic, cam, screen };
+    // Missing = an older version of the app, which can't record: false.
+    if (typeof recording !== 'boolean') return null;
+    return { type: 'state', mic, cam, screen, recording };
   }
 
   return null; // unknown type: maybe a newer version of the app; ignore it
