@@ -64,7 +64,7 @@ export class PeerConnectionService {
   readonly iceConnectionState = signal<RTCIceConnectionState>('new');
   /** The offer/answer dance: stable → have-local-offer / have-remote-offer → stable. */
   readonly signalingState = signal<RTCSignalingState>('stable');
-  /** The `chat` data channel (used from Milestone 7). */
+  /** The `chat` data channel: chat + mic/camera/recording state (ChatService). */
   readonly dataChannel = signal<RTCDataChannel | null>(null);
   /** RTT, bitrate, candidate type… refreshed every 2 s while connected. */
   readonly stats = signal<CallStats | null>(null);

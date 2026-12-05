@@ -5,8 +5,8 @@
  * type. Socket.IO's generics (`Server<ClientToServerEvents, ServerToClientEvents>`)
  * then make TypeScript reject typos such as `socket.emit('peer-join', …)`.
  *
- * The Angular client keeps a copy of these types (Milestone 3:
- * `src/app/core/models/signal-message.ts`). Keep the two in sync.
+ * The Angular client keeps a copy of these types
+ * (`src/app/core/models/signal-message.ts`). Keep the two in sync.
  */
 
 // ── WebRTC payload shapes ────────────────────────────────────────────────────

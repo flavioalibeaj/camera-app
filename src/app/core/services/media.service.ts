@@ -8,7 +8,7 @@ import { PeerConnectionService } from './peer-connection.service';
  * Vocabulary:
  * - A `MediaStream` is a container. For a call it holds 1 audio + 1 video track.
  * - A `MediaStreamTrack` is one live source (the mic, or the camera).
- *   WebRTC sends *tracks*: in Milestone 3 each one is handed to
+ *   WebRTC sends *tracks*: `PeerConnectionService` hands each one to
  *   `pc.addTrack(track, stream)`.
  *
  * The stream lives in this root service (not in a component) so it survives
