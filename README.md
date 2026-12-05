@@ -1,8 +1,8 @@
-# Camera
+# Camera & video chat
 
-An installable Angular PWA for taking photos and recording videos with your device camera. Everything is saved **only on this device**, in IndexedDB. There is no server, no account, and no upload.
+An installable Angular PWA for taking photos and recording videos with your device camera, plus **1-to-1 video calls** built with raw WebRTC. Photos, videos and call recordings are saved **only on this device**, in IndexedDB. There is no account and no upload. The only server is a small signaling server that introduces the two browsers to each other; the call itself goes browser to browser (section 8).
 
-Built with Angular 22 (standalone components, signals, zoneless), Angular Material 3, `idb`, and `@angular/service-worker`.
+Built with Angular 22 (standalone components, signals, zoneless), Angular Material 3, `idb`, `@angular/service-worker`, and for calls `socket.io` / `socket.io-client`. No WebRTC wrapper library: `RTCPeerConnection` is used directly.
 
 ## 1. Features
 
@@ -31,6 +31,14 @@ Built with Angular 22 (standalone components, signals, zoneless), Angular Materi
   - 48px touch targets and visible focus.
   - Screen-reader announcements when recording starts and stops.
   - Honors `prefers-reduced-motion`.
+
+- **Video calls** (1-to-1, section 8):
+  - Rooms with shareable links (`/room/abc-defg-hij`); a third person gets "This room is full".
+  - Mute, camera off, front/back camera flip and screen share, all **without dropping the call**.
+  - Text chat over a WebRTC data channel, with an unread badge. The other side sees your mute / camera-off / sharing / recording state.
+  - Connection status chip with live stats (round trip, bitrate, path type), optional TURN server and a "Force relay" switch.
+  - Call snapshots and recordings (both videos and both voices) saved to the gallery. The other person is told they are being recorded.
+  - Rejoin with the same link after a hang-up, a closed tab or a dropped network.
 
 ### Screenshots
 
@@ -127,9 +135,9 @@ These are choices made where the spec was silent, unclear, or didn't match the i
 18. **`strict: true` and `strictTemplates: true`** are set explicitly in `tsconfig.json`.
 19. **Camera snackbars appear at the top.** At the default bottom-centre position they covered the mode toggle and shutter for several seconds after every capture. Gallery snackbars ("Deleted" / Undo) stay at the bottom.
 
-## 8. Video chat (in progress)
+## 8. Video chat
 
-A 1-to-1 video call feature is being added to this app with **raw WebRTC** (no wrapper libraries), following `ANGULAR_VIDEO_CHAT_SPEC.md` milestone by milestone. Each milestone is tagged in git (`milestone-0`, `milestone-1`, …).
+1-to-1 video calls built into this app with **raw WebRTC** (no wrapper libraries), following `ANGULAR_VIDEO_CHAT_SPEC.md` milestone by milestone. Each milestone is tagged in git (`milestone-0` … `milestone-10`), so `git log --oneline milestone-3..milestone-4` shows exactly what one step added.
 
 ### How the pieces fit
 
@@ -145,7 +153,7 @@ npm --prefix server install    # signaling server
 npm run dev                    # starts server + client together
 ```
 
-Then open <http://localhost:4200>. `npm run dev:https` does the same over HTTPS on your LAN, for phone testing. `npm run dev:turn` and `npm run dev:https:turn` add your own TURN server (see "STUN, TURN and the debug panel").
+Then open <http://localhost:4200/call> in **two tabs**: start a call in one, paste the link into the other. (The spec puts the client in a `client/` folder; here the repo root *is* the client, so there are two `npm install`s, not three.) `npm run dev:https` does the same over HTTPS on your LAN, for phone testing. `npm run dev:turn` and `npm run dev:https:turn` add your own TURN server (see "STUN, TURN and the debug panel").
 
 Checks:
 
@@ -432,9 +440,34 @@ The two videos are drawn from hidden `<video>` elements that the service keeps o
 | The phone can't load the page | Firewall (step 2), wrong IP (use the one printed for your Wi-Fi adapter), or the phone is on a *guest* Wi-Fi with "client isolation", which blocks device-to-device traffic |
 | "A secure connection is required" | You opened `http://`. Use `https://`. |
 | Stuck at "Connecting…" | ICE found no path. Chrome hides LAN addresses behind random `*.local` (mDNS) names, and some networks don't resolve them. Check `chrome://webrtc-internals`. A TURN server fixes strict networks (see "STUN, TURN and the debug panel"). |
+| Black remote video | The remote `<video>` gets its stream in `pc.ontrack`: check the console for `🎥 [pc] remote video track arrived`. Phones need `playsinline` (and autoplay needs `muted`, or a click, for sound): the app shows **Click to start audio** when the browser blocks autoplay. If the other side turned the camera off, you see their initial instead. |
 | No sound on the phone | Tap **Click to start audio**, and check the silent switch and media volume. |
-| Echo or howling | Use headphones on one side, or keep the devices apart. |
+| One-way audio | One side is muted (look for the `mic_off` icon by their name), their microphone is blocked or in use by another app, or a firewall lets media through in one direction only, which a TURN server fixes. `chrome://webrtc-internals` shows whether audio bytes are arriving (`inbound-rtp`). |
+| Echo or howling | The app already asks for `echoCancellation: true` (and `noiseSuppression`), but two devices in the same room still hear each other's speakers. Use headphones on one side, or keep the devices apart. |
 | Frozen picture after locking the phone | Unlock it: the browser may pause the camera while the page is hidden. |
+
+### Deploying later
+
+Nothing is deployed by this project, but it's ready to be:
+
+- **The client** is a static site: `npm run build` → upload `dist/camera-app/browser/` to any static host with **HTTPS** (Netlify, Vercel, Cloudflare Pages, GitHub Pages…). HTTPS isn't optional: without it there is no camera.
+- **The signaling server** goes to any Node host that supports WebSockets (Render, Fly.io, Railway…): `npm --prefix server run build`, then `node server/dist/index.js`. It reads `PORT`, and `CORS_ORIGIN`, a comma-separated list of the web app's origins (e.g. `https://chat.example.com`). Without `CORS_ORIGIN` the server only accepts same-origin connections, which is right for development (the proxy) and for a deploy behind one domain.
+- **Point the client at it** with `signalingUrl` in `src/environments/environment.ts` (e.g. `'https://signal.example.com'`). Unset = same origin. The spec calls this file `environment.prod.ts`; in this project (as in Angular CLI since v15) `environment.ts` *is* the production file, so there is only one place to set it.
+- **You need TURN in production.** Some of your users will be on networks where STUN isn't enough. Run coturn (or a hosted TURN service) and hand out **short-lived** credentials from your server, never a fixed password in the bundle (see "STUN, TURN and the debug panel").
+
+### Security and privacy
+
+- **Calls are encrypted.** WebRTC always encrypts media with **DTLS-SRTP** and data channels with DTLS; it can't be turned off. In a 1-to-1 call the keys are negotiated between the two browsers, so even a TURN relay only forwards packets it can't read. Extra end-to-end encryption on top (Insertable Streams / SFrame) is out of scope (spec §14): it matters once a server *decodes-and-forwards*, like an SFU.
+- **The signaling server sees very little**: room IDs, display names, SDP (which includes your IP addresses as ICE candidates) and join/leave events. It keeps nothing on disk, and rooms disappear when empty.
+- **Chat isn't stored** anywhere: it lives in the two browsers for the length of the call.
+- **Recordings stay on your device**, and the other person always sees when you record.
+- **Data from the other browser is untrusted**: every data-channel message is validated before use (`parseDataMessage()`), and the server validates every event it receives.
+
+### What's next (not built)
+
+- **Group calls.** With more than two people, the simplest design is a *mesh*: everyone connects to everyone. Each person then encodes and uploads their video once **per other person**: with 5 people that's 4 encoders and 4× the upload on every device, and phones and home uplinks give out at around 4 people. Real group calls use an **SFU** (Selective Forwarding Unit, for example LiveKit or mediasoup): everyone uploads once, and the server forwards each stream to the others. With **simulcast**, each sender uploads a few qualities and the SFU picks per receiver.
+- **Short-lived TURN credentials** from the signaling server (the M8 exercise).
+- **Accounts, call history, push notifications for incoming calls**: all deliberately out of scope (spec §14).
 
 ### Video chat decisions
 
@@ -497,3 +530,5 @@ The two videos are drawn from hidden `<video>` elements that the service keeps o
 54. **The recording canvas never changes size** (see above), and the local inset is drawn unmirrored and left out when your camera is off.
 55. **"Being recorded" is a field of the `state` message**, not a separate event. Full state, every time: a missed message can't hide a recording. A missing field (an older app) means `false`; anything that isn't a boolean is rejected.
 56. **Recordings are saved on every way out**: stop, hang up, the other person leaving, leaving the page. The snackbar service is app-wide, so "Recording saved" still shows after the room is gone.
+57. **One environment file for the signaling URL.** `signalingUrl` lives in `environment.ts` (the production file in modern Angular), not a separate `environment.prod.ts` (spec §12): one place to set it. Unset means same origin, so development keeps using the proxy.
+58. **CORS is opt-in on the server** (`CORS_ORIGIN`). By default the server answers no cross-origin requests at all: a random website can't open signaling connections from its visitors' browsers.
