@@ -9,6 +9,7 @@ import { ChatEntry, ChatService } from '../../core/services/chat.service';
 import type { RemoteMediaState } from '../../core/models/data-message';
 import { MediaService } from '../../core/services/media.service';
 import { PeerConnectionService } from '../../core/services/peer-connection.service';
+import { RecorderService } from '../../core/services/recorder.service';
 import { WakeLockService } from '../../core/services/wake-lock.service';
 import { NAME_STORAGE_KEY } from '../../core/utils/display-name.util';
 import { CONTROLS_HIDE_DELAY_MS, RoomComponent } from './room.component';
@@ -55,11 +56,25 @@ class FakeChat {
   togglePanel = vi.fn(() => this.panelOpen.update((v) => !v));
 }
 
+class FakeRecorder {
+  supported = true;
+  recording = signal(false);
+  seconds = signal(0);
+  takeSnapshot = vi.fn(async () => ({ id: 'p1', type: 'photo' }));
+  start = vi.fn(async () => this.recording.set(true));
+  stop = vi.fn(async () => {
+    if (!this.recording()) return null;
+    this.recording.set(false);
+    return { id: 'v1', type: 'video' };
+  });
+}
+
 describe('RoomComponent', () => {
   let fixture: ComponentFixture<RoomComponent>;
   let call: FakeCall;
   let media: FakeMedia;
   let chat: FakeChat;
+  let recorder: FakeRecorder;
   let snack: { open: ReturnType<typeof vi.fn> };
   let navigate: ReturnType<typeof vi.spyOn>;
   let wakeLock: { acquire: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
@@ -70,7 +85,8 @@ describe('RoomComponent', () => {
     call = new FakeCall();
     media = new FakeMedia();
     chat = new FakeChat();
-    snack = { open: vi.fn() };
+    recorder = new FakeRecorder();
+    snack = { open: vi.fn(() => ({ onAction: () => new Subject<void>() })) };
     wakeLock = { acquire: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
     await TestBed.configureTestingModule({
       imports: [RoomComponent],
@@ -80,6 +96,7 @@ describe('RoomComponent', () => {
         { provide: PeerConnectionService, useClass: FakePeer },
         { provide: MediaService, useValue: media },
         { provide: ChatService, useValue: chat },
+        { provide: RecorderService, useValue: recorder },
         { provide: MatSnackBar, useValue: snack },
         { provide: WakeLockService, useValue: wakeLock },
       ],
@@ -198,6 +215,80 @@ describe('RoomComponent', () => {
 
       expect(q('video.remote')?.classList).toContain('screen');
       expect(q('.cam-off')).toBeNull(); // the screen IS their video
+    });
+  });
+
+  describe('snapshot and recording', () => {
+    beforeEach(() => {
+      create();
+      call.peerName.set('Bob');
+      setState('in-call');
+    });
+
+    const button = (label: string) => q(`[aria-label="${label}"]`) as HTMLButtonElement;
+
+    it('a snapshot is saved, with a snackbar', async () => {
+      button('Take a snapshot').click();
+      await fixture.whenStable();
+
+      expect(recorder.takeSnapshot).toHaveBeenCalled();
+      expect(snack.open).toHaveBeenCalledWith('Snapshot saved', 'View', expect.anything());
+    });
+
+    it('a failed snapshot says so', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      recorder.takeSnapshot.mockRejectedValueOnce(new Error('nope'));
+      button('Take a snapshot').click();
+      await fixture.whenStable();
+
+      expect(snack.open).toHaveBeenCalledWith("Couldn't take a snapshot", undefined, expect.anything());
+    });
+
+    it('record shows a REC chip with the time, and stop saves the recording', async () => {
+      button('Start recording').click();
+      await fixture.whenStable();
+      recorder.seconds.set(42);
+      fixture.detectChanges();
+
+      expect(q('.rec')?.textContent).toContain('REC 00:42');
+      expect(q('.rec')?.getAttribute('role')).toBe('status');
+
+      button('Stop recording').click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(recorder.stop).toHaveBeenCalled();
+      expect(snack.open).toHaveBeenCalledWith('Recording saved', 'View', expect.anything());
+      expect(q('.rec')).toBeNull();
+    });
+
+    it('hanging up mid-recording still saves it', async () => {
+      await recorder.start();
+      fixture.detectChanges();
+      button('Hang up').click();
+      await fixture.whenStable();
+
+      expect(recorder.stop).toHaveBeenCalled();
+      expect(snack.open).toHaveBeenCalledWith('Recording saved', 'View', expect.anything());
+    });
+
+    it('the recording is saved when the other person leaves', async () => {
+      await recorder.start();
+      setState('peer-left');
+      TestBed.tick();
+      await fixture.whenStable();
+
+      expect(recorder.stop).toHaveBeenCalled();
+    });
+
+    it('shows when the OTHER person is recording', () => {
+      chat.remoteState.set({ mic: true, cam: true, screen: false, recording: true });
+      fixture.detectChanges();
+      expect(q('.rec')?.textContent).toContain('Bob is recording this call');
+
+      chat.remoteState.set({ mic: true, cam: true, screen: false, recording: false });
+      fixture.detectChanges();
+      expect(q('.rec')).toBeNull();
     });
   });
 

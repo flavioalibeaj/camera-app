@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { BehaviorSubject, map } from 'rxjs';
 import { ChatService } from '../../../core/services/chat.service';
 import { MediaService } from '../../../core/services/media.service';
+import { RecorderService } from '../../../core/services/recorder.service';
 import { CallControlsComponent } from './call-controls.component';
 
 class FakeMedia {
@@ -32,21 +33,29 @@ class FakeChat {
   togglePanel = vi.fn(() => this.panelOpen.update((v) => !v));
 }
 
+class FakeRecorder {
+  supported = true;
+  recording = signal(false);
+}
+
 describe('CallControlsComponent', () => {
   let fixture: ComponentFixture<CallControlsComponent>;
   let media: FakeMedia;
   let mobile: BehaviorSubject<boolean>;
   let chat: FakeChat;
+  let recorder: FakeRecorder;
 
   beforeEach(async () => {
     media = new FakeMedia();
     mobile = new BehaviorSubject(false);
     chat = new FakeChat();
+    recorder = new FakeRecorder();
     await TestBed.configureTestingModule({
       imports: [CallControlsComponent],
       providers: [
         { provide: MediaService, useValue: media },
         { provide: ChatService, useValue: chat },
+        { provide: RecorderService, useValue: recorder },
         { provide: BreakpointObserver, useValue: { observe: () => mobile.pipe(map((matches) => ({ matches }))) } },
       ],
     }).compileComponents();
@@ -61,6 +70,48 @@ describe('CallControlsComponent', () => {
     const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
     expect(buttons).toHaveLength(3);
     expect(buttons.every((b) => !!b.getAttribute('aria-label'))).toBe(true);
+  });
+
+  describe('snapshot and record', () => {
+    function inCall(): void {
+      fixture.componentRef.setInput('inCall', true);
+      fixture.detectChanges();
+    }
+
+    it('are only shown in a call', () => {
+      expect(byLabel('Take a snapshot')).toBeNull();
+      expect(byLabel('Start recording')).toBeNull();
+      inCall();
+      expect(byLabel('Take a snapshot')).toBeTruthy();
+      expect(byLabel('Start recording')).toBeTruthy();
+    });
+
+    it('record is hidden where the browser cannot record', () => {
+      recorder.supported = false;
+      fixture = TestBed.createComponent(CallControlsComponent);
+      inCall();
+      expect(byLabel('Take a snapshot')).toBeTruthy();
+      expect(byLabel('Start recording')).toBeNull();
+    });
+
+    it('emit snapshot / toggleRecording, and the record button shows the state', () => {
+      inCall();
+      const snapshot = vi.fn();
+      const toggle = vi.fn();
+      fixture.componentInstance.snapshot.subscribe(snapshot);
+      fixture.componentInstance.toggleRecording.subscribe(toggle);
+
+      byLabel('Take a snapshot')!.click();
+      byLabel('Start recording')!.click();
+      expect(snapshot).toHaveBeenCalledTimes(1);
+      expect(toggle).toHaveBeenCalledTimes(1);
+
+      recorder.recording.set(true);
+      fixture.detectChanges();
+      const stop = byLabel('Stop recording')!;
+      expect(stop.textContent).toContain('stop');
+      expect(stop.getAttribute('aria-pressed')).toBe('true');
+    });
   });
 
   it('mute toggles the microphone and flips icon + label', () => {

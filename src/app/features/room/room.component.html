@@ -93,6 +93,26 @@
           <app-connection-status class="status" />
         }
 
+        <!-- Being recorded is something you should always know about. -->
+        @if (recorder.recording() || remoteRecording()) {
+          <div class="notices">
+            @if (recorder.recording()) {
+              <!-- Announced once ("Recording"), not every second. -->
+              <div class="rec" role="status">
+                <span class="dot" aria-hidden="true"></span>
+                <span class="cdk-visually-hidden">Recording</span>
+                <span aria-hidden="true">REC {{ recTime() }}</span>
+              </div>
+            }
+            @if (remoteRecording()) {
+              <div class="rec" role="status">
+                <span class="dot" aria-hidden="true"></span>
+                {{ peerLabel() }} is recording this call
+              </div>
+            }
+          </div>
+        }
+
         @if (remoteCamOff()) {
           <!-- Without this you'd just see black and wonder if the call froze. -->
           <div class="center cam-off" role="status">
@@ -108,7 +128,16 @@
         <!-- Your own video: small, mirrored, draggable anywhere inside the room. -->
         <app-local-preview class="pip" [showControls]="false" cdkDrag cdkDragBoundary=".room" />
 
-        <app-call-controls #controls class="controls" [class.faded]="!controlsVisible()" (hangUp)="hangUp()" (flipFailed)="flipFailed()" />
+        <app-call-controls
+          #controls
+          class="controls"
+          [class.faded]="!controlsVisible()"
+          [inCall]="showRemote()"
+          (hangUp)="hangUp()"
+          (flipFailed)="flipFailed()"
+          (snapshot)="snapshot()"
+          (toggleRecording)="toggleRecording()"
+        />
       }
     </div>
   </mat-sidenav-content>

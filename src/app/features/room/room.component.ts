@@ -29,8 +29,10 @@ import { CallService, CallState } from '../../core/services/call.service';
 import { ChatService } from '../../core/services/chat.service';
 import { MediaService } from '../../core/services/media.service';
 import { PeerConnectionService } from '../../core/services/peer-connection.service';
+import { RecorderService } from '../../core/services/recorder.service';
 import { WakeLockService } from '../../core/services/wake-lock.service';
 import { readStoredName } from '../../core/utils/display-name.util';
+import { formatDuration } from '../../core/utils/format.util';
 import { parseRoomCode } from '../../core/utils/room-id.util';
 import { LocalPreviewComponent } from '../../shared/local-preview/local-preview.component';
 import { PermissionCardComponent } from '../../shared/permission-card/permission-card.component';
@@ -70,6 +72,7 @@ export class RoomComponent implements OnInit {
   protected readonly peer = inject(PeerConnectionService);
   protected readonly media = inject(MediaService);
   protected readonly chat = inject(ChatService);
+  protected readonly recorder = inject(RecorderService);
   private readonly router = inject(Router);
   private readonly snackBar = inject(MatSnackBar);
   private readonly wakeLock = inject(WakeLockService);
@@ -93,6 +96,10 @@ export class RoomComponent implements OnInit {
   });
   /** A shared screen must never be cropped: show it whole, even on a phone. */
   protected readonly remoteSharing = computed(() => this.chat.remoteState()?.screen === true);
+  /** "REC 00:42" */
+  protected readonly recTime = computed(() => formatDuration(this.recorder.seconds()));
+  /** They told us (data channel) that they are recording this call. */
+  protected readonly remoteRecording = computed(() => this.showRemote() && this.chat.remoteState()?.recording === true);
   protected readonly needsClick = signal(false);
   protected readonly controlsVisible = signal(true);
 
@@ -133,6 +140,11 @@ export class RoomComponent implements OnInit {
       else void this.wakeLock.release();
     });
 
+    // They left (or the call dropped for good): keep what was recorded.
+    effect(() => {
+      if (!this.showRemote() && untracked(this.recorder.recording)) void this.stopRecording();
+    });
+
     this.call.notices$.pipe(takeUntilDestroyed()).subscribe((n) => {
       this.snackBar.open(n.kind === 'peer-joined' ? `${n.name} joined` : `${n.name} left`, undefined, { duration: 3000 });
     });
@@ -140,6 +152,8 @@ export class RoomComponent implements OnInit {
     inject(DestroyRef).onDestroy(() => {
       this.clearHideTimer();
       void this.wakeLock.release();
+      // Leaving mid-recording still saves the clip.
+      if (this.recorder.recording()) void this.stopRecording();
       // Back button, nav link, closed route…: leaving the page hangs up.
       if (this.started && this.call.state() !== 'ended') this.call.hangUp();
     });
@@ -161,6 +175,7 @@ export class RoomComponent implements OnInit {
   }
 
   protected hangUp(): void {
+    if (this.recorder.recording()) void this.stopRecording();
     this.call.hangUp();
     // Back to the lobby with this room pre-filled: rejoining is one click.
     void this.router.navigate(['/call'], { queryParams: { code: this.roomId() } });
@@ -168,6 +183,49 @@ export class RoomComponent implements OnInit {
 
   protected flipFailed(): void {
     this.snackBar.open("Couldn't switch camera", undefined, { duration: 3000 });
+  }
+
+  protected async snapshot(): Promise<void> {
+    try {
+      await this.recorder.takeSnapshot();
+      this.saved('Snapshot saved');
+    } catch (err) {
+      console.warn('Snapshot failed', err);
+      this.snackBar.open("Couldn't take a snapshot", undefined, { duration: 3000 });
+    }
+  }
+
+  protected async toggleRecording(): Promise<void> {
+    if (this.recorder.recording()) {
+      await this.stopRecording();
+      return;
+    }
+    try {
+      await this.recorder.start();
+    } catch (err) {
+      console.warn('Recording failed to start', err);
+      this.snackBar.open("Couldn't start recording", undefined, { duration: 3000 });
+    }
+  }
+
+  /**
+   * Stops and saves. The snackbar service lives as long as the app, so this
+   * still reports "Recording saved" after the room is gone (hang-up).
+   */
+  private async stopRecording(): Promise<void> {
+    try {
+      if (await this.recorder.stop()) this.saved('Recording saved');
+    } catch (err) {
+      console.warn('Saving the recording failed', err);
+      this.snackBar.open('Could not save. Storage may be full.', 'OK', { duration: 5000 });
+    }
+  }
+
+  private saved(message: string): void {
+    this.snackBar
+      .open(message, 'View', { duration: 4000 })
+      .onAction()
+      .subscribe(() => void this.router.navigate(['/gallery']));
   }
 
   protected retry(): void {

@@ -1,5 +1,5 @@
 import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
-import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
@@ -8,11 +8,9 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { map } from 'rxjs';
 import { ChatService } from '../../../core/services/chat.service';
 import { MediaService } from '../../../core/services/media.service';
+import { RecorderService } from '../../../core/services/recorder.service';
 
-/**
- * The round buttons at the bottom of the call.
- * Coming later: snapshot + record (M9).
- */
+/** The round buttons at the bottom of the call. */
 @Component({
   selector: 'app-call-controls',
   imports: [MatBadgeModule, MatButtonModule, MatIconModule, MatTooltipModule],
@@ -71,6 +69,27 @@ import { MediaService } from '../../../core/services/media.service';
       </button>
     }
 
+    <!-- Snapshot + record: only with someone on the other end. -->
+    @if (inCall()) {
+      <button mat-fab class="control" (click)="snapshot.emit()" aria-label="Take a snapshot" matTooltip="Snapshot">
+        <mat-icon>photo_camera</mat-icon>
+      </button>
+
+      @if (recorder.supported) {
+        <button
+          mat-fab
+          class="control"
+          [class.recording]="recorder.recording()"
+          (click)="toggleRecording.emit()"
+          [attr.aria-label]="recorder.recording() ? 'Stop recording' : 'Start recording'"
+          [attr.aria-pressed]="recorder.recording()"
+          [matTooltip]="recorder.recording() ? 'Stop recording' : 'Record the call'"
+        >
+          <mat-icon>{{ recorder.recording() ? 'stop' : 'radio_button_checked' }}</mat-icon>
+        </button>
+      }
+    }
+
     <!-- Chat: only once the data channel is open (there's someone to talk to). -->
     @if (chat.channelOpen()) {
       <button
@@ -95,6 +114,7 @@ import { MediaService } from '../../../core/services/media.service';
   styles: `
     :host {
       display: flex;
+      flex-wrap: wrap; /* 8 buttons don't fit on one 360px line */
       justify-content: center;
       gap: 16px;
       padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
@@ -111,7 +131,8 @@ import { MediaService } from '../../../core/services/media.service';
       --mat-fab-container-color: var(--mat-sys-on-surface-variant);
     }
     /* Material 3 buttons no longer use color="warn": the error colour comes from tokens. */
-    .hang-up {
+    .hang-up,
+    .recording {
       --mat-fab-container-color: var(--mat-sys-error);
       --mat-fab-foreground-color: var(--mat-sys-on-error);
     }
@@ -120,7 +141,12 @@ import { MediaService } from '../../../core/services/media.service';
 export class CallControlsComponent {
   protected readonly media = inject(MediaService);
   protected readonly chat = inject(ChatService);
+  protected readonly recorder = inject(RecorderService);
+  /** Connected to someone: snapshot and record make sense. */
+  readonly inCall = input(false);
   readonly hangUp = output<void>();
+  readonly snapshot = output<void>();
+  readonly toggleRecording = output<void>();
   /** The other camera couldn't be opened (the previous one is back). */
   readonly flipFailed = output<void>();
 
