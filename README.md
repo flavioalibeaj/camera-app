@@ -326,10 +326,10 @@ Two kinds of messages share the channel, so each one has a `type`:
 
 ```jsonc
 { "type": "chat",  "id": "…uuid…", "from": "Bob", "text": "Hi!", "sentAt": 1764950400000 }
-{ "type": "state", "mic": false, "cam": true, "screen": false }
+{ "type": "state", "mic": false, "cam": true, "screen": false, "recording": false }
 ```
 
-- **`state`** is sent when the channel opens and again on every change: mute, camera off, screen share. It always carries the **full state**, not "mic toggled", so a missed message can't leave the other side wrong for the rest of the call. The room uses it for the `mic_off` icon, the camera-off avatar, and showing a shared screen whole (`object-fit: contain`, even on a phone).
+- **`state`** is sent when the channel opens and again on every change: mute, camera off, screen share, recording. It always carries the **full state**, not "mic toggled", so a missed message can't leave the other side wrong for the rest of the call. The room uses it for the `mic_off` icon, the camera-off avatar, and showing a shared screen whole (`object-fit: contain`, even on a phone).
 - **Untrusted input.** Everything on the channel comes from another browser. `parseDataMessage()` checks the type of every field, caps text at 1000 characters and names at 30, and drops anything else. Messages are rendered with `{{ }}`, which escapes HTML, so a message can never inject markup.
 - **Chat is lost when the call ends.** This is on purpose: the messages only ever exist in the two browsers. There is no server copy, so there's nothing to reload after a refresh, and nothing a server could leak. Hang up, or a new person joining (a new channel), starts a clean chat.
 
@@ -378,6 +378,29 @@ Then:
 4. Stop it with `docker rm -f coturn`.
 
 **Credentials never go in git.** The committed `environment.ts` always has `turn: undefined`. A TURN password in a front-end bundle is readable by anyone who uses the app, so a long-lived password is only acceptable for local testing. Real deployments give each user **short-lived** credentials, minted by their own server (coturn's `--use-auth-secret` "TURN REST API"). The signaling server could hand them out when someone joins the room.
+
+### Snapshots and recordings
+
+During a call, two more buttons appear: **Snapshot** (`photo_camera`) and **Record** (`radio_button_checked`; `stop` while recording). Both save to the same IndexedDB store as the camera's photos and videos, so they show up in **the gallery** (`/gallery`) and survive a reload. The snackbar's **View** opens it.
+
+**One picture from two videos.** A snapshot draws the other person's video onto a `<canvas>`, *contained* (letterboxed, never cropped), then yours as a small inset in the bottom-right corner, and encodes it with `canvas.toBlob('image/jpeg')`. Your inset is **not mirrored**: that's how the other person sees you. It's left out while your camera is off. (`drawCallFrame()` in `core/utils/call-composite.util.ts`.)
+
+**A recording is a stream we build ourselves.** `MediaRecorder` records ONE `MediaStream`, but a call is two videos and two voices (`RecorderService`):
+
+1. **Video:** the same drawing runs every frame (`requestAnimationFrame`), and `canvas.captureStream(30)` turns the canvas into a video track.
+2. **Audio:** WebAudio mixes the tracks. Each audio track (theirs, your mic) becomes a `createMediaStreamSource()` connected to one `MediaStreamAudioDestinationNode`, whose `.stream` has a single mixed track. A muted mic is silence (`track.enabled = false`), so muting is respected in the recording too.
+3. **Record** `new MediaStream([canvasTrack, mixedAudioTrack])` with the first type the browser supports: `video/webm;codecs=vp9,opus`, `…vp8,opus`, `video/webm`, `video/mp4` (Safari). A chunk arrives every second.
+4. **Stop:** the chunks become one `Blob`, saved with its duration; the storage service makes the thumbnail.
+
+The two videos are drawn from hidden `<video>` elements that the service keeps on the *current* streams, so flipping the camera or sharing your screen mid-recording just changes the picture: the recording carries on.
+
+**The canvas size is fixed for the whole recording.** It's taken from their video when you press record (at most 1280 px on the long side, in even numbers, which encoders prefer). Resizing a canvas mid-recording breaks `MediaRecorder` in some browsers, so a later screen share is letterboxed into the same frame instead.
+
+**A recording is never lost.** It is stopped and saved when you press stop, when you hang up, when the other person leaves, and when you leave the page.
+
+**The other person always knows.** The `state` message on the data channel carries `recording: true` while you record, so their screen shows a red **"Alice is recording this call"**. Since `state` is always the full state, sent again when the channel opens, nobody can miss it. Being recorded without knowing is a consent problem (and illegal in some places), so this isn't optional. Your own screen shows a blinking **REC 00:42** chip; screen readers hear "Recording" once, not every second.
+
+**Known limit: background tabs.** Browsers pause `requestAnimationFrame` in a hidden tab, so the recorded picture freezes while the tab is in the background; the sound keeps going.
 
 ### Video call on your phone
 
@@ -468,3 +491,9 @@ Then:
 48. **The status chip is a `button` styled as a chip.** A plain `mat-chip` isn't keyboard-interactive. The details are a `mat-card` dropdown that closes with Esc.
 49. **Stats are polled only while `connected`.** Polling stops on reconnecting and on hang-up. Bitrates are deltas between samples, and a counter that goes backwards (a new connection) shows 0, never a negative number.
 50. **The "Path" uses both candidate types.** Your side alone can say `host` while the other side is `srflx`, and that's still a direct path through a router, not the same LAN.
+51. **Call captures reuse the camera's storage.** Snapshots and recordings are ordinary `photo` / `video` items in the same IndexedDB store, so the existing gallery (grid, viewer, download, share, delete) needed no changes.
+52. **One MIME list.** Spec §7.6 lists vp9 → webm → mp4. The camera's `pickSupportedVideoMimeType()` also tries `vp8,opus` before plain webm; that's a harmless superset, so both features share it.
+53. **The recorder owns hidden `<video>` elements** instead of borrowing the room's. It follows the current streams through an effect, works without the room's DOM, and is tested with fakes.
+54. **The recording canvas never changes size** (see above), and the local inset is drawn unmirrored and left out when your camera is off.
+55. **"Being recorded" is a field of the `state` message**, not a separate event. Full state, every time: a missed message can't hide a recording. A missing field (an older app) means `false`; anything that isn't a boolean is rejected.
+56. **Recordings are saved on every way out**: stop, hang up, the other person leaving, leaving the page. The snackbar service is app-wide, so "Recording saved" still shows after the room is gone.
