@@ -532,3 +532,23 @@ Nothing is deployed by this project, but it's ready to be:
 56. **Recordings are saved on every way out**: stop, hang up, the other person leaving, leaving the page. The snackbar service is app-wide, so "Recording saved" still shows after the room is gone.
 57. **One environment file for the signaling URL.** `signalingUrl` lives in `environment.ts` (the production file in modern Angular), not a separate `environment.prod.ts` (spec §12): one place to set it. Unset means same origin, so development keeps using the proxy.
 58. **CORS is opt-in on the server** (`CORS_ORIGIN`). By default the server answers no cross-origin requests at all: a random website can't open signaling connections from its visitors' browsers.
+
+## 9. Acceptance check (spec §13)
+
+Checked at `milestone-10`. "Automated" means a test that runs with `npm test -- --watch=false` or `npm --prefix server test`; "manual" means it needs real browsers and devices, with the steps to try.
+
+| Criterion | How it's verified | Result |
+|---|---|---|
+| `npm run dev` starts server + client; two tabs complete a call | Manual: `npm run dev`, two tabs on `/call`. Offer/answer/ICE flow covered by `peer-connection.service.spec.ts` and `call.service.spec.ts` | ✅ automated parts; manual by you |
+| PC ↔ phone call over HTTPS on the same Wi-Fi | Manual: `npm run dev:https` ("Video call on your phone"). Needs the Wi-Fi set to *Private* and Node allowed through the firewall | Manual |
+| A third participant gets "Room is full" | Automated: `server/test/signaling.test.ts` (real server, three clients), `room.component.spec.ts` (the card) | ✅ |
+| Mute, camera off, flip, screen share without dropping the call; remote mute indicator | Automated: `media.service.spec.ts` (`track.enabled`, `replaceTrack`, no renegotiation), `chat.service.spec.ts` (state message), `room.component.spec.ts` (`mic_off`) | ✅ |
+| Chat both ways with an unread badge | Automated: `chat.service.spec.ts`, `chat-panel.component.spec.ts`, `call-controls.component.spec.ts` (badge + label) | ✅ |
+| Hang up / closed tab / lost network → "left", rejoin with the same link | Automated: server `peer-left` on `leave` and on disconnect; `call.service.spec.ts` (`peer-left → waiting`, new pc on rejoin, `pagehide` sends leave) | ✅ |
+| Status chip and debug stats update live | Automated: `rtc-stats.util.spec.ts`, `peer-connection.service.spec.ts` (polls every 2 s while connected), `connection-status.component.spec.ts` | ✅ |
+| Snapshot + recording saved to IndexedDB, in the gallery after reload, other side notified | Automated: `recorder.service.spec.ts`, `media-storage.service.spec.ts` (`fake-indexeddb`), `data-message.util.spec.ts` + `chat.service.spec.ts` (`recording` flag), `room.component.spec.ts` (notice) | ✅ |
+| No WebRTC wrapper libraries | `package.json`, `server/package.json` and both lockfiles contain no PeerJS, simple-peer, LiveKit, mediasoup, Twilio, Agora or Janus; `new RTCPeerConnection` in `peer-connection.service.ts` | ✅ |
+| All server and client tests pass; `ng build` succeeds | 253 client tests, 39 server tests; client and server builds clean | ✅ |
+| Camera and mic turn off after hang-up | Automated: `call.service.spec.ts` (hang-up stops media), `media.service.spec.ts` (`stopAll()` stops every track, including the screen, and late streams) | ✅ (check the browser's camera indicator by hand) |
+| No object URL leaks; all tracks stopped on leave | Every `createObjectURL` has a `revokeObjectURL` (`ThumbnailService` in `finally`, the viewer in `onCleanup`); grid thumbnails are data URLs. Leaving the room hangs up (`room.component.spec.ts`), the recorder stops its own canvas/audio tracks (`recorder.service.spec.ts`) | ✅ |
+| Small Conventional Commits per milestone, tags `milestone-0` … `milestone-10`, clean `git status`, no secrets or build output | Every commit since `milestone-0` matches `type(mN): …`; `git ls-files` contains no `dist/`, `.angular/`, `node_modules/`, `.env`, keys or `environment.turn.ts` (all git-ignored) | ✅ |
