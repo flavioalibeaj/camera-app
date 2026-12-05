@@ -1,6 +1,7 @@
 import { inject, Injectable, InjectionToken } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 import { io, type Socket } from 'socket.io-client';
+import { environment } from '../../../environments/environment';
 import type {
   ClientToServerEvents,
   JoinedPayload,
@@ -19,11 +20,21 @@ export type SignalingSocket = Socket<ServerToClientEvents, ClientToServerEvents>
  *
  * `io()` with no URL = same origin as the page. In development the Angular dev
  * server proxies `/socket.io` to the signaling server (proxy.conf.json).
+ * A deployed server elsewhere is set with `environment.signalingUrl`.
  */
 export const SOCKET_FACTORY = new InjectionToken<() => SignalingSocket>('SOCKET_FACTORY', {
   providedIn: 'root',
-  factory: () => () => io({ reconnection: true, autoConnect: true }),
+  factory: () => () => connectSignaling(environment.signalingUrl),
 });
+
+/**
+ * Opens the Socket.IO connection: to `url`, or to the page's own origin.
+ * (`connect` is a parameter so tests can check the arguments without a network.)
+ */
+export function connectSignaling(url: string | undefined, connect: typeof io = io): SignalingSocket {
+  const options = { reconnection: true, autoConnect: true };
+  return url ? connect(url, options) : connect(options);
+}
 
 /**
  * Talks to the signaling server. It only carries small JSON messages

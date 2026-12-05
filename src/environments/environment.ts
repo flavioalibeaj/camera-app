@@ -6,5 +6,7 @@ import type { AppEnvironment } from './app-environment';
  * (git-ignored, see `environment.turn.example.ts`) and run `npm run dev:turn`.
  */
 export const environment: AppEnvironment = {
+  // Same origin (dev proxy). For a deploy: 'https://<your-signaling-host>'.
+  signalingUrl: undefined,
   turn: undefined,
 };

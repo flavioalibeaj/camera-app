@@ -30,15 +30,19 @@ type SignalingSocket = Socket<ClientToServerEvents, ServerToClientEvents, InterS
 export interface SignalingOptions {
   /** Where log lines go. Tests pass a no-op to keep output clean. */
   log?: (message: string) => void;
+  /** Web app origins allowed to connect from another origin (see cors.ts). Empty = same-origin only. */
+  corsOrigin?: string[];
 }
 
 export function createSignalingServer(httpServer: HttpServer, options: SignalingOptions = {}): SignalingServer {
   const log = options.log ?? ((message: string) => console.log(message));
   const rooms = new RoomRegistry();
 
-  // No CORS config: in development the Angular dev server proxies /socket.io
-  // to us (proxy.conf.json), so the browser sees a same-origin request.
-  const io: SignalingServer = new Server(httpServer);
+  // No CORS by default: in development the Angular dev server proxies
+  // /socket.io to us (proxy.conf.json), so the browser sees a same-origin
+  // request. A deployed web app on another origin must be listed explicitly.
+  const corsOrigin = options.corsOrigin ?? [];
+  const io: SignalingServer = new Server(httpServer, corsOrigin.length > 0 ? { cors: { origin: corsOrigin } } : {});
 
   /** Shared by `leave` (hang up) and `disconnect` (tab closed, Wi-Fi lost…). */
   function leaveCurrentRoom(socket: SignalingSocket): void {

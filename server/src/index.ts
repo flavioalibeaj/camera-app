@@ -14,14 +14,17 @@
  * tests can start their own server on a random port without running this file.
  */
 import { createServer } from 'node:http';
+import { parseCorsOrigins } from './cors.js';
 import { createSignalingServer } from './signaling.js';
 
 const PORT = Number(process.env['PORT'] ?? 3001);
+// Only for a deploy where the web app is on another origin (see cors.ts).
+const CORS_ORIGIN = parseCorsOrigins(process.env['CORS_ORIGIN']);
 
 // A plain Node HTTP server. Socket.IO attaches to it and handles the
 // `/socket.io/` path (HTTP long-polling first, then upgrades to WebSocket).
 const httpServer = createServer();
-createSignalingServer(httpServer);
+createSignalingServer(httpServer, { corsOrigin: CORS_ORIGIN });
 
 httpServer.listen(PORT, () => {
   console.log(`🚦 Signaling server listening on :${PORT}`);

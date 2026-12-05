@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import type { SignalPayload } from '../models/signal-message';
-import { SignalingService, SignalingSocket, SOCKET_FACTORY } from './signaling.service';
+import type { io as ioType } from 'socket.io-client';
+import { connectSignaling, SignalingService, SignalingSocket, SOCKET_FACTORY } from './signaling.service';
 
 /** A stand-in for a Socket.IO client socket: no network, fully controllable. */
 class FakeSocket {
@@ -116,5 +117,21 @@ describe('SignalingService', () => {
     socket.simulateConnect();
     expect(socket.emit).toHaveBeenCalledWith('join', { roomId: 'abc-defg-hij', name: 'Bob' });
     expect(first.emit).not.toHaveBeenCalled();
+  });
+});
+
+describe('connectSignaling', () => {
+  let io: ReturnType<typeof vi.fn>;
+  beforeEach(() => (io = vi.fn(() => ({}))));
+  const connect = () => io as unknown as typeof ioType;
+
+  it('connects to the page origin when no URL is configured (dev proxy)', () => {
+    connectSignaling(undefined, connect());
+    expect(io).toHaveBeenCalledWith({ reconnection: true, autoConnect: true });
+  });
+
+  it('connects to a configured signaling server (a deploy)', () => {
+    connectSignaling('https://signal.example.com', connect());
+    expect(io).toHaveBeenCalledWith('https://signal.example.com', { reconnection: true, autoConnect: true });
   });
 });
