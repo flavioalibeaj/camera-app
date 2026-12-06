@@ -60,18 +60,33 @@ describe('ChatPanelComponent', () => {
     expect(el().textContent).toContain('Messages go straight to Bob and disappear when the call ends');
   });
 
-  it('shows my messages and theirs, with name and time', () => {
+  it('shows my messages and theirs, with the time in the bubble', () => {
     chat.messages.set([entry('Hi Bob', true), entry('Hi <b>Alice</b>', false)]);
     fixture.detectChanges();
 
     const [mine, theirs] = [...el().querySelectorAll('.message')];
     expect(mine.classList).toContain('mine');
-    expect(mine.textContent).toContain('You · 09:05');
+    expect(mine.querySelector('.name')).toBeNull(); // no "You" label
+    expect(mine.querySelector('.bubble .stamp')!.textContent).toContain('09:05');
     expect(theirs.classList).not.toContain('mine');
-    expect(theirs.textContent).toContain('Bob · 09:05');
+    expect(theirs.querySelector('.name')!.textContent).toBe('Bob');
+    expect(theirs.querySelector('.bubble .stamp')!.textContent).toContain('09:05');
     // Shown as text, never as HTML.
     expect(theirs.querySelector('b')).toBeNull();
-    expect(theirs.querySelector('.bubble')!.textContent).toBe('Hi <b>Alice</b>');
+    expect(theirs.querySelector('.text')!.textContent).toBe('Hi <b>Alice</b>');
+  });
+
+  it('groups back-to-back messages: name once on top, time once at the end', () => {
+    const at = (text: string, mine: boolean, minute: number): ChatEntry => ({
+      ...entry(text, mine),
+      sentAt: new Date(2026, 0, 1, 9, minute).getTime(),
+    });
+    chat.messages.set([at('a', false, 5), at('b', false, 5), at('c', false, 6), at('d', true, 6)]);
+    fixture.detectChanges();
+
+    const rows = [...el().querySelectorAll('.message')];
+    expect(rows.map((r) => r.querySelector('.name')?.textContent)).toEqual(['Bob', undefined, 'Bob', undefined]);
+    expect(rows.map((r) => r.querySelector('time')?.textContent)).toEqual([undefined, '09:05', '09:06', '09:06']);
   });
 
   it('shows a tick for how far my messages got', () => {

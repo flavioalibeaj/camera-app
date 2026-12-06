@@ -15,8 +15,16 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { CallService } from '../../../core/services/call.service';
-import { ChatService, MessageStatus } from '../../../core/services/chat.service';
+import { ChatEntry, ChatService, MessageStatus } from '../../../core/services/chat.service';
 import { MAX_CHAT_LENGTH } from '../../../core/utils/data-message.util';
+
+/**
+ * Back-to-back messages from the same person in the same minute form a group:
+ * their name shows once above it, the time once on its last bubble.
+ */
+function sameGroup(a: ChatEntry | undefined, b: ChatEntry | undefined): boolean {
+  return !!a && !!b && a.mine === b.mine && Math.floor(a.sentAt / 60_000) === Math.floor(b.sentAt / 60_000);
+}
 
 /** Chat side panel: message list + composer. Messages travel over the data channel. */
 @Component({
@@ -34,6 +42,13 @@ export class ChatPanelComponent {
   protected readonly draft = signal('');
   protected readonly canSend = computed(() => this.chat.channelOpen() && this.draft().trim().length > 0);
   protected readonly peerLabel = computed(() => this.call.peerName() ?? 'the other person');
+  protected readonly rows = computed(() =>
+    this.chat.messages().map((m, i, list) => ({
+      m,
+      first: !sameGroup(list[i - 1], m),
+      last: !sameGroup(m, list[i + 1]),
+    })),
+  );
   protected readonly typingLabel = computed(() => `${this.call.peerName() ?? 'The other person'} is typing…`);
 
   /** The tick shown under my messages: ✓ sent, ✓✓ delivered, blue ✓✓ read. */

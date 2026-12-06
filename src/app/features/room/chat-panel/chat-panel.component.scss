@@ -25,7 +25,7 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 2px; // inside a group
   padding: 16px;
 }
 
@@ -35,6 +35,11 @@
   align-items: flex-start;
   max-width: 85%;
 
+  // A new group: more room above it.
+  &.first:not(:first-child) {
+    margin-top: 10px;
+  }
+
   &.mine {
     align-self: flex-end;
     align-items: flex-end;
@@ -43,23 +48,44 @@
       background: var(--mat-sys-primary);
       color: var(--mat-sys-on-primary);
     }
+
+    // On the primary-colored bubble, "read" stands out by full opacity instead of color.
+    .stamp {
+      color: var(--mat-sys-on-primary);
+      opacity: 0.75;
+    }
+    .status.read {
+      color: var(--mat-sys-on-primary);
+    }
+    .stamp:has(.read) {
+      opacity: 1;
+    }
   }
 }
 
-.meta {
-  display: flex;
-  align-items: center;
-  gap: 2px;
+.name {
   font: var(--mat-sys-label-small);
   color: var(--mat-sys-on-surface-variant);
-  margin-bottom: 2px;
+  margin: 0 0 2px 12px;
+}
+
+// Time + ticks in the bubble's bottom-right corner.
+.stamp {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 6px 0 -4px 10px;
+  font: var(--mat-sys-label-small);
+  line-height: 1;
+  color: var(--mat-sys-on-surface-variant);
+  white-space: nowrap;
 }
 
 .status {
   width: 16px;
   height: 16px;
   font-size: 16px;
-  margin-left: 2px;
 
   &.read {
     color: var(--mat-sys-primary);
@@ -118,11 +144,17 @@
 }
 
 .bubble {
-  padding: 8px 12px;
+  padding: 6px 12px;
   border-radius: 16px;
   background: var(--mat-sys-surface-container-high);
-  white-space: pre-wrap; // keep the sender's line breaks
   overflow-wrap: anywhere; // long links/words never overflow the panel
+
+  // flow-root: the bubble grows around the floated stamp.
+  display: flow-root;
+}
+
+.text {
+  white-space: pre-wrap; // keep the sender's line breaks
 }
 
 .empty {

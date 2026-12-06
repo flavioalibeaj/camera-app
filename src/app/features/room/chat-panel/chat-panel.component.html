@@ -7,22 +7,33 @@
 
 <!-- role="log" + aria-live: screen readers announce new messages as they arrive. -->
 <div #list class="list" role="log" aria-live="polite" aria-label="Chat messages">
-  @for (m of chat.messages(); track m.id) {
-    <div class="message" [class.mine]="m.mine">
-      <div class="meta">
-        {{ m.mine ? 'You' : m.from }} · {{ m.sentAt | date: 'HH:mm' }}
-        @if (m.mine && m.status; as status) {
-          <mat-icon
-            class="status"
-            [class.read]="status === 'read'"
-            [attr.aria-label]="statusIcon[status].label"
-            [matTooltip]="statusIcon[status].label"
-            >{{ statusIcon[status].icon }}</mat-icon
-          >
+  @for (row of rows(); track row.m.id) {
+    @let m = row.m;
+    <div class="message" [class.mine]="m.mine" [class.first]="row.first">
+      @if (row.first && !m.mine) {
+        <div class="name">{{ m.from }}</div>
+      }
+      <div class="bubble">
+        <!-- {{ }} escapes HTML: a message can never inject markup. -->
+        <span class="text">{{ m.text }}</span>
+        @if (row.last || m.status) {
+          <!-- Floats into the last line's bottom-right corner (or a line of its own if there's no room). -->
+          <span class="stamp">
+            @if (row.last) {
+              <time [attr.datetime]="m.sentAt | date: 'yyyy-MM-ddTHH:mm'">{{ m.sentAt | date: 'HH:mm' }}</time>
+            }
+            @if (m.mine && m.status; as status) {
+              <mat-icon
+                class="status"
+                [class.read]="status === 'read'"
+                [attr.aria-label]="statusIcon[status].label"
+                [matTooltip]="statusIcon[status].label"
+                >{{ statusIcon[status].icon }}</mat-icon
+              >
+            }
+          </span>
         }
       </div>
-      <!-- {{ }} escapes HTML: a message can never inject markup. -->
-      <div class="bubble">{{ m.text }}</div>
     </div>
   } @empty {
     <p class="empty">Messages go straight to {{ peerLabel() }} and disappear when the call ends.</p>
