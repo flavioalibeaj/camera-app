@@ -7,7 +7,9 @@ import { ChatPanelComponent } from './chat-panel.component';
 class FakeChat {
   messages = signal<ChatEntry[]>([]);
   channelOpen = signal(true);
+  remoteTyping = signal(false);
   send = vi.fn(() => true);
+  notifyTyping = vi.fn();
   closePanel = vi.fn();
 }
 
@@ -70,6 +72,33 @@ describe('ChatPanelComponent', () => {
     // Shown as text, never as HTML.
     expect(theirs.querySelector('b')).toBeNull();
     expect(theirs.querySelector('.bubble')!.textContent).toBe('Hi <b>Alice</b>');
+  });
+
+  it('shows a tick for how far my messages got', () => {
+    chat.messages.set([
+      { ...entry('a', true), status: 'sent' },
+      { ...entry('b', true), status: 'delivered' },
+      { ...entry('c', true), status: 'read' },
+      entry('d', false),
+    ]);
+    fixture.detectChanges();
+
+    const ticks = [...el().querySelectorAll('.message')].map((m) => m.querySelector('.status'));
+    expect(ticks.map((t) => t?.getAttribute('aria-label'))).toEqual(['Sent', 'Delivered', 'Read', undefined]);
+    expect(ticks.map((t) => t?.textContent?.trim())).toEqual(['done', 'done_all', 'done_all', undefined]);
+    expect(ticks[2]!.classList).toContain('read');
+  });
+
+  it('shows when the other person is typing', () => {
+    expect(el().querySelector('.typing')!.textContent!.trim()).toBe('');
+    chat.remoteTyping.set(true);
+    fixture.detectChanges();
+    expect(el().querySelector('.typing')!.textContent).toContain('Bob is typing…');
+  });
+
+  it('reports every change to the draft as typing', () => {
+    type('Hel');
+    expect(chat.notifyTyping).toHaveBeenCalledWith('Hel');
   });
 
   it('Enter sends and clears the box', () => {

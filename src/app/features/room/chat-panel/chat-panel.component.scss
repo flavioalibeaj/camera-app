@@ -47,9 +47,74 @@
 }
 
 .meta {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   font: var(--mat-sys-label-small);
   color: var(--mat-sys-on-surface-variant);
   margin-bottom: 2px;
+}
+
+.status {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  margin-left: 2px;
+
+  &.read {
+    color: var(--mat-sys-primary);
+  }
+}
+
+// Always takes its line, so the composer doesn't jump when the hint appears.
+.typing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  padding: 0 16px 4px;
+  font: var(--mat-sys-label-medium);
+  font-style: italic;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.dots {
+  display: inline-flex;
+  gap: 3px;
+
+  span {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: typing-dot 1.2s infinite ease-in-out;
+
+    &:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+    &:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+  }
+}
+
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dots span {
+    animation: none;
+  }
 }
 
 .bubble {

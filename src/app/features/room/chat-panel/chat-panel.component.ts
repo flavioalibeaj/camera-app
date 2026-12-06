@@ -15,7 +15,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { CallService } from '../../../core/services/call.service';
-import { ChatService } from '../../../core/services/chat.service';
+import { ChatService, MessageStatus } from '../../../core/services/chat.service';
 import { MAX_CHAT_LENGTH } from '../../../core/utils/data-message.util';
 
 /** Chat side panel: message list + composer. Messages travel over the data channel. */
@@ -34,6 +34,14 @@ export class ChatPanelComponent {
   protected readonly draft = signal('');
   protected readonly canSend = computed(() => this.chat.channelOpen() && this.draft().trim().length > 0);
   protected readonly peerLabel = computed(() => this.call.peerName() ?? 'the other person');
+  protected readonly typingLabel = computed(() => `${this.call.peerName() ?? 'The other person'} is typing…`);
+
+  /** The tick shown under my messages: ✓ sent, ✓✓ delivered, blue ✓✓ read. */
+  protected readonly statusIcon: Record<MessageStatus, { icon: string; label: string }> = {
+    sent: { icon: 'done', label: 'Sent' },
+    delivered: { icon: 'done_all', label: 'Delivered' },
+    read: { icon: 'done_all', label: 'Read' },
+  };
 
   private readonly list = viewChild.required<ElementRef<HTMLElement>>('list');
   private readonly input = viewChild.required<ElementRef<HTMLTextAreaElement>>('input');
@@ -42,6 +50,7 @@ export class ChatPanelComponent {
     // Keep the newest message in view.
     afterRenderEffect(() => {
       this.chat.messages();
+      this.chat.remoteTyping();
       const el = this.list().nativeElement;
       el.scrollTop = el.scrollHeight;
     });
@@ -63,5 +72,10 @@ export class ChatPanelComponent {
     event?.preventDefault();
     if (!this.canSend()) return;
     if (this.chat.send(this.draft())) this.draft.set('');
+  }
+
+  protected onInput(value: string): void {
+    this.draft.set(value);
+    this.chat.notifyTyping(value);
   }
 }

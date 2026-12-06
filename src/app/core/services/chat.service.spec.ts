@@ -2,7 +2,7 @@ import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NAME_STORAGE_KEY } from '../utils/display-name.util';
 import { MAX_CHAT_LENGTH } from '../utils/data-message.util';
-import { ChatService } from './chat.service';
+import { ChatService, TYPING_EXPIRE_MS, TYPING_IDLE_MS, TYPING_RESEND_MS } from './chat.service';
 import { MediaService } from './media.service';
 import { PeerConnectionService } from './peer-connection.service';
 import { RecorderService } from './recorder.service';
@@ -123,7 +123,7 @@ describe('ChatService', () => {
 
     const [sent] = channel.sent() as { id: string }[];
     expect(sent).toEqual({ type: 'chat', id: expect.any(String), from: 'Alice', text: 'Hello Bob', sentAt: expect.any(Number) });
-    expect(chat.messages()).toEqual([{ ...sent, mine: true }]);
+    expect(chat.messages()).toEqual([{ ...sent, mine: true, status: 'sent' }]);
   });
 
   it('send() refuses empty or too-long text, and anything before the channel is open', () => {
@@ -158,6 +158,122 @@ describe('ChatService', () => {
 
     chat.togglePanel();
     expect(chat.panelOpen()).toBe(false);
+  });
+
+  describe('typing', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    const typingSent = (channel: FakeChannel) => channel.sent().filter((m) => (m as { type: string }).type === 'typing');
+
+    it('says "typing" once, repeats it while typing, and "stopped" after a pause', () => {
+      const channel = openChannel();
+
+      chat.notifyTyping('H');
+      chat.notifyTyping('He');
+      expect(typingSent(channel)).toEqual([{ type: 'typing', typing: true }]);
+
+      vi.advanceTimersByTime(TYPING_RESEND_MS);
+      chat.notifyTyping('Hel');
+      expect(typingSent(channel)).toHaveLength(2); // the keep-alive
+
+      vi.advanceTimersByTime(TYPING_IDLE_MS);
+      expect(typingSent(channel).at(-1)).toEqual({ type: 'typing', typing: false });
+    });
+
+    it('says "stopped" when the draft is emptied or the panel closed', () => {
+      const channel = openChannel();
+      chat.notifyTyping('Hi');
+      chat.notifyTyping('');
+      expect(typingSent(channel).at(-1)).toEqual({ type: 'typing', typing: false });
+
+      chat.notifyTyping('Hi again');
+      chat.closePanel();
+      expect(typingSent(channel).at(-1)).toEqual({ type: 'typing', typing: false });
+
+      chat.closePanel(); // not typing any more: nothing to say
+      expect(typingSent(channel)).toHaveLength(4);
+    });
+
+    it('sending the message ends typing without a separate "stopped"', () => {
+      const channel = openChannel();
+      chat.notifyTyping('Hi');
+      chat.send('Hi');
+      vi.advanceTimersByTime(TYPING_IDLE_MS);
+      expect(typingSent(channel)).toEqual([{ type: 'typing', typing: true }]);
+    });
+
+    it('shows the other person typing until they stop, send, or go quiet', () => {
+      const channel = openChannel();
+
+      channel.receive(JSON.stringify({ type: 'typing', typing: true }));
+      expect(chat.remoteTyping()).toBe(true);
+      channel.receive(JSON.stringify({ type: 'typing', typing: false }));
+      expect(chat.remoteTyping()).toBe(false);
+
+      channel.receive(JSON.stringify({ type: 'typing', typing: true }));
+      channel.receive(incoming('done'));
+      expect(chat.remoteTyping()).toBe(false);
+
+      channel.receive(JSON.stringify({ type: 'typing', typing: true }));
+      vi.advanceTimersByTime(TYPING_EXPIRE_MS);
+      expect(chat.remoteTyping()).toBe(false); // their "stopped" never came
+    });
+  });
+
+  describe('delivered / read receipts', () => {
+    const receipts = (channel: FakeChannel) => channel.sent().filter((m) => (m as { type: string }).type === 'receipt');
+
+    it('acknowledges their messages: delivered while the panel is closed, read once it opens', () => {
+      const channel = openChannel();
+
+      channel.receive(incoming('one'));
+      channel.receive(incoming('two'));
+      expect(receipts(channel)).toEqual([
+        { type: 'receipt', status: 'delivered', ids: ['one'] },
+        { type: 'receipt', status: 'delivered', ids: ['two'] },
+      ]);
+
+      chat.openPanel();
+      expect(receipts(channel).at(-1)).toEqual({ type: 'receipt', status: 'read', ids: ['one', 'two'] });
+
+      channel.receive(incoming('three'));
+      expect(receipts(channel).at(-1)).toEqual({ type: 'receipt', status: 'read', ids: ['three'] });
+
+      chat.closePanel();
+      chat.openPanel();
+      expect(receipts(channel)).toHaveLength(4); // nothing new to mark read
+    });
+
+    it('does not mark read while the tab is hidden, and does when it comes back', () => {
+      const channel = openChannel();
+      chat.openPanel();
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+
+      channel.receive(incoming('while away'));
+      expect(receipts(channel).at(-1)).toEqual({ type: 'receipt', status: 'delivered', ids: ['while away'] });
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(receipts(channel).at(-1)).toEqual({ type: 'receipt', status: 'read', ids: ['while away'] });
+    });
+
+    it('moves my messages from sent to delivered to read, never back', () => {
+      const channel = openChannel();
+      chat.send('a');
+      chat.send('b');
+      const [a, b] = chat.messages().map((m) => m.id);
+      const status = () => chat.messages().map((m) => m.status);
+
+      channel.receive(JSON.stringify({ type: 'receipt', status: 'delivered', ids: [a] }));
+      expect(status()).toEqual(['delivered', 'sent']);
+
+      channel.receive(JSON.stringify({ type: 'receipt', status: 'read', ids: [a, b] }));
+      expect(status()).toEqual(['read', 'read']);
+
+      channel.receive(JSON.stringify({ type: 'receipt', status: 'delivered', ids: [b] }));
+      expect(status()).toEqual(['read', 'read']);
+    });
   });
 
   it('stores the remote state', () => {

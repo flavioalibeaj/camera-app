@@ -1,7 +1,9 @@
-import { MAX_CHAT_LENGTH, parseDataMessage } from './data-message.util';
+import { MAX_CHAT_LENGTH, MAX_RECEIPT_IDS, parseDataMessage } from './data-message.util';
 
 const chat = { type: 'chat', id: 'm1', from: 'Bob', text: 'Hi!', sentAt: 1_700_000_000_000 };
 const state = { type: 'state', mic: false, cam: true, screen: false, recording: true };
+const typing = { type: 'typing', typing: true };
+const receipt = { type: 'receipt', status: 'read', ids: ['m1', 'm2'] };
 const json = (v: unknown) => JSON.stringify(v);
 
 describe('parseDataMessage', () => {
@@ -11,6 +13,12 @@ describe('parseDataMessage', () => {
 
   it('accepts a state message', () => {
     expect(parseDataMessage(json(state))).toEqual(state);
+  });
+
+  it('accepts typing and receipt messages', () => {
+    expect(parseDataMessage(json(typing))).toEqual(typing);
+    expect(parseDataMessage(json({ ...receipt, status: 'delivered' }))).toEqual({ ...receipt, status: 'delivered' });
+    expect(parseDataMessage(json(receipt))).toEqual(receipt);
   });
 
   it('reads a missing "recording" (an older app) as not recording', () => {
@@ -36,6 +44,11 @@ describe('parseDataMessage', () => {
     ['a string instead of a boolean', json({ ...state, mic: 'false' })],
     ['a state with a missing flag', json({ type: 'state', mic: true, cam: true })],
     ['a non-boolean recording flag', json({ ...state, recording: 'yes' })],
+    ['a non-boolean typing flag', json({ ...typing, typing: 1 })],
+    ['an unknown receipt status', json({ ...receipt, status: 'seen' })],
+    ['a receipt without ids', json({ ...receipt, ids: [] })],
+    ['a receipt with a non-string id', json({ ...receipt, ids: ['m1', 2] })],
+    ['a receipt with too many ids', json({ ...receipt, ids: Array.from({ length: MAX_RECEIPT_IDS + 1 }, (_, i) => `m${i}`) })],
   ])('rejects %s', (_, raw) => {
     expect(parseDataMessage(raw)).toBeNull();
   });

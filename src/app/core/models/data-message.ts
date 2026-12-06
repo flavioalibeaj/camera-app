@@ -32,7 +32,29 @@ export interface MediaStateMessage {
   recording: boolean;
 }
 
-export type DataMessage = ChatMessage | MediaStateMessage;
+/**
+ * "I am (still) typing" / "I stopped". While typing, the sender repeats
+ * `typing: true` every few seconds; the receiver drops the hint if those stop
+ * coming, so a lost "stopped" (or a crashed tab) can't leave it stuck on.
+ */
+export interface TypingMessage {
+  type: 'typing';
+  typing: boolean;
+}
+
+/**
+ * "These chat messages of yours reached me" (`delivered`) or "I have seen
+ * them" (`read`, which implies delivered). `ids` are ChatMessage ids.
+ */
+export interface ReceiptMessage {
+  type: 'receipt';
+  status: ReceiptStatus;
+  ids: string[];
+}
+
+export type ReceiptStatus = 'delivered' | 'read';
+
+export type DataMessage = ChatMessage | MediaStateMessage | TypingMessage | ReceiptMessage;
 
 /** The other person's media, as they last told us. */
 export type RemoteMediaState = Omit<MediaStateMessage, 'type'>;

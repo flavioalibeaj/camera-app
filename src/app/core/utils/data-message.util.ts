@@ -2,6 +2,8 @@ import type { DataMessage } from '../models/data-message';
 import { MAX_NAME_LENGTH } from './display-name.util';
 
 export const MAX_CHAT_LENGTH = 1000;
+/** Most message ids in one receipt (keeps it well under the frame size cap). */
+export const MAX_RECEIPT_IDS = 50;
 
 /**
  * Turns raw data-channel input into a typed message, or `null`.
@@ -36,6 +38,19 @@ export function parseDataMessage(raw: unknown): DataMessage | null {
     // Missing = an older version of the app, which can't record: false.
     if (typeof recording !== 'boolean') return null;
     return { type: 'state', mic, cam, screen, recording };
+  }
+
+  if (value['type'] === 'typing') {
+    if (typeof value['typing'] !== 'boolean') return null;
+    return { type: 'typing', typing: value['typing'] };
+  }
+
+  if (value['type'] === 'receipt') {
+    const { status, ids } = value;
+    if (status !== 'delivered' && status !== 'read') return null;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_RECEIPT_IDS) return null;
+    if (!ids.every((id) => isString(id, 1, 100))) return null;
+    return { type: 'receipt', status, ids: [...ids] };
   }
 
   return null; // unknown type: maybe a newer version of the app; ignore it

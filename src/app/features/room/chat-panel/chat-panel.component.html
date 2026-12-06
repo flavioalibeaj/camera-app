@@ -9,12 +9,31 @@
 <div #list class="list" role="log" aria-live="polite" aria-label="Chat messages">
   @for (m of chat.messages(); track m.id) {
     <div class="message" [class.mine]="m.mine">
-      <div class="meta">{{ m.mine ? 'You' : m.from }} · {{ m.sentAt | date: 'HH:mm' }}</div>
+      <div class="meta">
+        {{ m.mine ? 'You' : m.from }} · {{ m.sentAt | date: 'HH:mm' }}
+        @if (m.mine && m.status; as status) {
+          <mat-icon
+            class="status"
+            [class.read]="status === 'read'"
+            [attr.aria-label]="statusIcon[status].label"
+            [matTooltip]="statusIcon[status].label"
+            >{{ statusIcon[status].icon }}</mat-icon
+          >
+        }
+      </div>
       <!-- {{ }} escapes HTML: a message can never inject markup. -->
       <div class="bubble">{{ m.text }}</div>
     </div>
   } @empty {
     <p class="empty">Messages go straight to {{ peerLabel() }} and disappear when the call ends.</p>
+  }
+</div>
+
+<!-- Outside the log, so it isn't read out as a message. -->
+<div class="typing" role="status">
+  @if (chat.remoteTyping()) {
+    <span class="dots" aria-hidden="true"><span></span><span></span><span></span></span>
+    {{ typingLabel() }}
   }
 </div>
 
@@ -25,7 +44,7 @@
       #input
       rows="2"
       [value]="draft()"
-      (input)="draft.set(input.value)"
+      (input)="onInput(input.value)"
       (keydown.enter)="onEnter($event)"
       [maxLength]="max"
       [disabled]="!chat.channelOpen()"
