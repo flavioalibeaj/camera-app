@@ -1,0 +1,13 @@
+# Render Blueprint: the whole app (web app + signaling server) as ONE service.
+# README → "Deploying" explains the setup. Render → New → Blueprint → this repo.
+services:
+  - type: web
+    name: camera-app
+    runtime: node
+    plan: free
+    branch: master
+    # Builds the Angular app into dist/camera-app/browser/, then the server.
+    buildCommand: npm ci && npm run build:all
+    # The server serves the built app and /socket.io on Render's $PORT.
+    startCommand: npm run start:prod
+    healthCheckPath: /healthz

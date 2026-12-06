@@ -446,9 +446,23 @@ The two videos are drawn from hidden `<video>` elements that the service keeps o
 | Echo or howling | The app already asks for `echoCancellation: true` (and `noiseSuppression`), but two devices in the same room still hear each other's speakers. Use headphones on one side, or keep the devices apart. |
 | Frozen picture after locking the phone | Unlock it: the browser may pause the camera while the page is hidden. |
 
-### Deploying later
+### Deploying
 
-Nothing is deployed by this project, but it's ready to be:
+**The default: one service.** The Node server serves the built web app *and* `/socket.io`, so the whole app is one deploy on one origin: no CORS, and `signalingUrl` stays unset.
+
+- `npm run build:all` builds the Angular app into `dist/camera-app/browser/`, then the server into `server/dist/`.
+- `npm run start:prod` starts it on `$PORT` (3001 if unset). When `dist/camera-app/browser/` exists, the server serves it (`server/src/static.ts`):
+  - a path without a file extension (`/room/abc-defg-hij`) gets `index.html`, so room links work;
+  - a missing file *with* an extension is a 404;
+  - hashed bundles (`main-XXXXXXXX.js`) are cached for a year, and everything else is `no-cache`, so the service worker notices every deploy.
+- `/healthz` answers `ok`, for the host's health check.
+- `STATIC_DIR` points it at another folder; `SERVE_STATIC=false` turns it off.
+
+**On Render:** *New → Blueprint*, choose this repo, and Render reads [`render.yaml`](render.yaml): build `npm ci && npm run build:all`, start `npm run start:prod`, branch `master`, free plan. Node comes from `.node-version`. After that, **every push to `master` redeploys**. Then reload the app twice (the service worker shows the old version on the first load). On the free plan the service sleeps when idle, so the first visit after a quiet spell takes 30–50 seconds.
+
+**Switching to two services later** (static host + separate server) needs no code change: it's the setup below.
+
+#### Two services (alternative)
 
 - **The client** is a static site: `npm run build` → upload `dist/camera-app/browser/` to any static host with **HTTPS** (Netlify, Vercel, Cloudflare Pages, GitHub Pages…). HTTPS isn't optional: without it there is no camera.
 - **The signaling server** goes to any Node host that supports WebSockets (Render, Fly.io, Railway…): `npm --prefix server run build`, then `node server/dist/index.js`. It reads `PORT`, and `CORS_ORIGIN`, a comma-separated list of the web app's origins (e.g. `https://chat.example.com`). Without `CORS_ORIGIN` the server only accepts same-origin connections, which is right for development (the proxy) and for a deploy behind one domain.

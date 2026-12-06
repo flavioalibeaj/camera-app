@@ -10,10 +10,15 @@
     "dev:turn": "concurrently -n server,client \"npm --prefix server run dev\" \"npm start -- -c turn\"",
     "dev:https:turn": "node scripts/lan-urls.mjs && concurrently -n server,client \"npm --prefix server run dev\" \"npm run start:https -- -c turn\"",
     "build": "ng build",
+    "build:all": "npm run build && npm --prefix server ci && npm --prefix server run build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "start:prod": "node server/dist/index.js"
   },
   "private": true,
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  },
   "packageManager": "npm@11.13.0",
   "dependencies": {
     "@angular/cdk": "^22.3.2",
