@@ -10,6 +10,8 @@ import { CallControlsComponent } from './call-controls.component';
 class FakeMedia {
   micEnabled = signal(true);
   camEnabled = signal(true);
+  batterySaver = signal(false);
+  toggleBatterySaver = vi.fn(async () => this.batterySaver.update((v) => !v));
   hasAudio = computed(() => true);
   toggleMic = vi.fn(() => this.micEnabled.update((v) => !v));
   toggleCamera = vi.fn(() => this.camEnabled.update((v) => !v));
@@ -68,8 +70,21 @@ describe('CallControlsComponent', () => {
 
   it('every button has an aria-label', () => {
     const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(4); // mic, camera, battery saver, hang up
     expect(buttons.every((b) => !!b.getAttribute('aria-label'))).toBe(true);
+  });
+
+  it('battery saver toggles, shows its state, and says what changed', () => {
+    const button = byLabel('Battery saver')!;
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+
+    button.click();
+    fixture.detectChanges();
+
+    expect(media.toggleBatterySaver).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.classList).toContain('active');
+    expect(document.body.textContent).toContain('Battery saver on');
   });
 
   describe('snapshot and record', () => {

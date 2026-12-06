@@ -20,13 +20,25 @@ class FakeRTCPeerConnection {
   onconnectionstatechange: (() => void) | null = null;
   ondatachannel: ((e: { channel: unknown }) => void) | null = null;
 
-  readonly senders: { track: { kind: string }; replaceTrack: ReturnType<typeof vi.fn> }[] = [];
+  readonly senders: {
+    track: { kind: string };
+    replaceTrack: ReturnType<typeof vi.fn>;
+    encodings: RTCRtpEncodingParameters[];
+    getParameters: () => RTCRtpSendParameters;
+    setParameters: ReturnType<typeof vi.fn>;
+  }[] = [];
   readonly addTrack = vi.fn((track: { kind: string }) => {
     this.calls.push(`addTrack:${track.kind}`);
     const sender = {
       track,
       replaceTrack: vi.fn(async (t: { kind: string }) => {
         sender.track = t;
+      }),
+      // Like a real sender: one encoding once negotiated.
+      encodings: [{ active: true }] as RTCRtpEncodingParameters[],
+      getParameters: () => ({ transactionId: 't1', encodings: sender.encodings }) as unknown as RTCRtpSendParameters,
+      setParameters: vi.fn(async (p: RTCRtpSendParameters) => {
+        sender.encodings = p.encodings;
       }),
     };
     this.senders.push(sender);
@@ -268,6 +280,51 @@ describe('PeerConnectionService', () => {
     expect(await service.replaceVideoTrack({ kind: 'video' } as MediaStreamTrack)).toBe(false);
     service.create(fakeStream(['audio']));
     expect(await service.replaceVideoTrack({ kind: 'video' } as MediaStreamTrack)).toBe(false);
+  });
+
+  describe('send limits (battery saver)', () => {
+    const LIMITS = { maxBitrate: 600_000, maxFramerate: 20 };
+    const videoSender = () => pc().senders.find((s) => s.track.kind === 'video')!;
+
+    it('caps the video sender live, and removes the cap again, without renegotiating', async () => {
+      service.create(fakeStream());
+
+      await service.setSendLimits(LIMITS);
+      expect(videoSender().encodings).toEqual([{ active: true, ...LIMITS }]);
+      // Only the video: the audio sender is left alone.
+      expect(pc().senders.find((s) => s.track.kind === 'audio')!.setParameters).not.toHaveBeenCalled();
+
+      await service.setSendLimits(null);
+      expect(videoSender().encodings).toEqual([{ active: true }]);
+      expect(pc().calls).not.toContain('createOffer');
+    });
+
+    it('set before the call: applied once the connection is up', async () => {
+      await service.setSendLimits(LIMITS); // no connection yet: nothing to do
+      service.create(fakeStream());
+      expect(videoSender().setParameters).not.toHaveBeenCalled();
+
+      pc().connectionState = 'connected';
+      pc().onconnectionstatechange!();
+      await vi.waitFor(() => expect(videoSender().encodings).toEqual([{ active: true, ...LIMITS }]));
+    });
+
+    it('waits when the encodings are not negotiated yet (Firefox)', async () => {
+      service.create(fakeStream());
+      videoSender().encodings = [];
+
+      await service.setSendLimits(LIMITS);
+      expect(videoSender().setParameters).not.toHaveBeenCalled();
+    });
+
+    it('a failing setParameters does not break the call', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      service.create(fakeStream());
+      videoSender().setParameters.mockRejectedValueOnce(new Error('InvalidModificationError'));
+
+      await expect(service.setSendLimits(LIMITS)).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalled();
+    });
   });
 
   it('polls getStats every 2 s while connected, and stops when the call closes', async () => {

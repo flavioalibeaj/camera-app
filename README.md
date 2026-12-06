@@ -410,6 +410,19 @@ The two videos are drawn from hidden `<video>` elements that the service keeps o
 
 **Known limit: background tabs.** Browsers pause `requestAnimationFrame` in a hidden tab, so the recorded picture freezes while the tab is in the background; the sound keeps going.
 
+### Battery saver
+
+Encoding video is the hardest work a phone does in a call, and it turns into heat. The **Battery saver** button (`battery_saver`) in the call controls makes the video you *send* lighter, on any device:
+
+|           | Normal (default)       | Battery saver      |
+|-----------|------------------------|--------------------|
+| Camera    | 1280×720, its own fps  | 640×360, 20 fps    |
+| Sending   | no cap                 | 600 kbps, 20 fps   |
+
+Both change **live, without a new offer/answer**: the open camera is re-tuned with `track.applyConstraints()` (never reopened, so it never switches cameras), and the encoder is capped with `RTCRtpSender.setParameters()`. The cap belongs to the sender, so it also holds after a camera flip and while sharing the screen, and on a camera that ignores the new constraints. The choice is saved in `localStorage` and applies from the start of the next call. Values: `core/utils/video-quality.util.ts`.
+
+It lightens what *your* device encodes; the video you receive is unchanged.
+
 ### Video call on your phone
 
 **Why HTTPS?** Browsers only allow the camera and microphone on a *secure context*: an `https://` page, or `http://localhost`. On the phone, `localhost` is the phone itself, so it must use your PC's LAN address (`192.168.x.x`). Over plain `http://`, that address is not secure, and `navigator.mediaDevices` doesn't even exist. The app's permission card says "A secure connection is required".

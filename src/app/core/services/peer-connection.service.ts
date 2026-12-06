@@ -4,6 +4,7 @@ import { environment } from '../../../environments/environment';
 import type { SignalPayload } from '../models/signal-message';
 import { rtcLog } from '../utils/rtc-log';
 import { CallStats, summarizeStats } from '../utils/rtc-stats.util';
+import { type SendLimits, withSendLimits } from '../utils/video-quality.util';
 import { SignalingService } from './signaling.service';
 
 /** The optional TURN server (from the environment file; a token so tests can set one). */
@@ -68,6 +69,8 @@ export class PeerConnectionService {
   readonly dataChannel = signal<RTCDataChannel | null>(null);
   /** RTT, bitrate, candidate type… refreshed every 2 s while connected. */
   readonly stats = signal<CallStats | null>(null);
+  /** Caps on the video we send (battery saver), or null for none. Kept for the following calls too. */
+  readonly sendLimits = signal<SendLimits | null>(null);
 
   private pc: RTCPeerConnection | null = null;
   /** ICE candidates that arrived before the remote description. See `handleCandidate`. */
@@ -153,6 +156,8 @@ export class PeerConnectionService {
       if (this.pc !== pc) return;
       rtcLog('🔗', `[pc] connectionState → ${pc.connectionState}`);
       this.connectionState.set(pc.connectionState);
+      // The sender's encodings only exist once negotiated: apply the caps now.
+      if (pc.connectionState === 'connected' && this.sendLimits()) void this.applySendLimits();
     };
 
     // 5. The answerer receives the data channel the offerer created.
@@ -239,6 +244,34 @@ export class PeerConnectionService {
     rtcLog('🔀', `[pc] replacing the outgoing video track (${track.label || track.kind})`);
     await sender.replaceTrack(track);
     return true;
+  }
+
+  /**
+   * Caps (or uncaps, with `null`) the video we send, during a call too.
+   *
+   * `RTCRtpSender.setParameters()` changes the encoder's settings in place:
+   * like `replaceTrack`, no new offer/answer is needed. The caps belong to the
+   * sender, not the track, so they also hold after a camera flip or while
+   * sharing the screen.
+   */
+  setSendLimits(limits: SendLimits | null): Promise<void> {
+    this.sendLimits.set(limits);
+    return this.applySendLimits();
+  }
+
+  private async applySendLimits(): Promise<void> {
+    const sender = this.pc?.getSenders().find((s) => s.track?.kind === 'video');
+    if (!sender) return; // no call yet: applied once the next one connects
+    const params = sender.getParameters();
+    // Empty before negotiation (Firefox): `onconnectionstatechange` retries.
+    if (!params.encodings?.length) return;
+    params.encodings = withSendLimits(params.encodings, this.sendLimits());
+    try {
+      await sender.setParameters(params);
+      rtcLog('🔋', `[pc] send limits ${this.sendLimits() ? 'on' : 'off'}`, this.sendLimits() ?? undefined);
+    } catch (err) {
+      console.warn('setParameters failed', err);
+    }
   }
 
   /** Closes the connection and resets everything for the next call. */

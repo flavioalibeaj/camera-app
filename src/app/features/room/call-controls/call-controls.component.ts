@@ -4,6 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { map } from 'rxjs';
 import { ChatService } from '../../../core/services/chat.service';
@@ -40,6 +41,20 @@ import { RecorderService } from '../../../core/services/recorder.service';
       [matTooltip]="media.camEnabled() ? 'Turn camera off' : 'Turn camera on'"
     >
       <mat-icon>{{ media.camEnabled() ? 'videocam' : 'videocam_off' }}</mat-icon>
+    </button>
+
+    <!-- Battery saver: lighter video so the phone stays cool. Same label both
+         ways; aria-pressed says whether it's on. -->
+    <button
+      mat-fab
+      class="control"
+      [class.active]="media.batterySaver()"
+      (click)="toggleBatterySaver()"
+      aria-label="Battery saver"
+      [attr.aria-pressed]="media.batterySaver()"
+      [matTooltip]="media.batterySaver() ? 'Battery saver is on (lower video quality)' : 'Battery saver'"
+    >
+      <mat-icon>battery_saver</mat-icon>
     </button>
 
     @if (canFlip()) {
@@ -170,6 +185,17 @@ export class CallControlsComponent {
   });
   /** Desktop only (spec): phones have no `getDisplayMedia`, and tablets rarely do. */
   protected readonly canShare = computed(() => this.media.canScreenShare && !this.isMobile());
+
+  private readonly snackBar = inject(MatSnackBar);
+
+  /** On a phone the tooltip never shows: the snackbar says what just changed. */
+  protected toggleBatterySaver(): void {
+    void this.media.toggleBatterySaver();
+    const message = this.media.batterySaver()
+      ? 'Battery saver on: lower video quality, less heat'
+      : 'Battery saver off: full video quality';
+    this.snackBar.open(message, undefined, { duration: 3000 });
+  }
 
   protected toggleShare(): void {
     if (this.media.sharing()) void this.media.stopScreenShare();

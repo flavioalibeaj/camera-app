@@ -1,6 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { CameraError, FacingMode, mapCameraError } from './camera.service';
 import { PeerConnectionService } from './peer-connection.service';
+import { cameraConstraints, readBatterySaver, SAVER_SEND_LIMITS, saveBatterySaver } from '../utils/video-quality.util';
 
 /**
  * Owns the LOCAL media for a call: your own camera + microphone.
@@ -41,11 +42,19 @@ export class MediaService {
   /** Phones (and old browsers) have no `getDisplayMedia`. */
   readonly canScreenShare = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
 
+  /** Lighter video to keep the phone cool (see video-quality.util.ts). Remembered between visits. */
+  readonly batterySaver = signal(readBatterySaver());
+
   readonly hasAudio = computed(() => (this.localStream()?.getAudioTracks().length ?? 0) > 0);
   readonly hasVideo = computed(() => (this.localStream()?.getVideoTracks().length ?? 0) > 0);
 
   /** Bumped on every start/stop so a slow getUserMedia can't revive a stopped camera. */
   private generation = 0;
+
+  constructor() {
+    // A saved "on" must cap the very first call too.
+    if (this.batterySaver()) void this.peer.setSendLimits(SAVER_SEND_LIMITS);
+  }
 
   /** Opens camera + mic. Resolves `true` on success; on failure `error` is set. */
   async start(): Promise<boolean> {
@@ -207,6 +216,24 @@ export class MediaService {
     if (camera) await this.peer.replaceVideoTrack(camera);
   }
 
+  /**
+   * Battery saver on/off, during a call or before it. Two independent knobs,
+   * both changed live (no new offer/answer, the call doesn't blink):
+   * 1. the camera itself captures fewer pixels and frames (`applyConstraints`);
+   * 2. the encoder gets a bitrate and frame-rate cap (`setSendLimits`). This
+   *    one also covers a shared screen, and holds even on a camera that
+   *    ignored step 1.
+   */
+  async setBatterySaver(on: boolean): Promise<void> {
+    this.batterySaver.set(on);
+    saveBatterySaver(on);
+    await Promise.all([this.peer.setSendLimits(on ? SAVER_SEND_LIMITS : null), this.retuneCamera()]);
+  }
+
+  toggleBatterySaver(): Promise<void> {
+    return this.setBatterySaver(!this.batterySaver());
+  }
+
   /** Releases camera + mic (the browser's recording indicator goes away). */
   stopAll(): void {
     this.generation++;
@@ -227,10 +254,22 @@ export class MediaService {
     });
   }
 
-  // `ideal` = "try to get this, but give me whatever is closest".
-  // (`exact` would throw OverconstrainedError on a camera that can't do 720p.)
   private videoConstraints(): MediaTrackConstraints {
-    return { facingMode: this.facingMode(), width: { ideal: 1280 }, height: { ideal: 720 } };
+    return cameraConstraints(this.facingMode(), this.batterySaver());
+  }
+
+  /** Applies the current quality to the open camera, without reopening it. */
+  private async retuneCamera(): Promise<void> {
+    const track = this.localStream()?.getVideoTracks()[0];
+    if (!track?.applyConstraints) return; // no camera yet: `start()` uses the new constraints
+    // Without `facingMode`: this must never switch cameras.
+    const { facingMode: _facingMode, ...constraints } = this.videoConstraints();
+    try {
+      await track.applyConstraints(constraints);
+    } catch (err) {
+      // Some cameras refuse: the send caps still lighten the encoder.
+      console.warn('applyConstraints failed', err);
+    }
   }
 
   /** Swaps the video track of `current` for a new one with the current `facingMode`. */

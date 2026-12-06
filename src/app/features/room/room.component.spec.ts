@@ -34,6 +34,8 @@ class FakeMedia {
   localStream = signal<MediaStream | null>(null);
   micEnabled = signal(true);
   camEnabled = signal(true);
+  batterySaver = signal(false);
+  toggleBatterySaver = vi.fn(async () => this.batterySaver.update((v) => !v));
   starting = signal(false);
   error = signal<CameraError | null>(null);
   hasAudio = computed(() => true);

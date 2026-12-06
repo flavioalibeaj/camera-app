@@ -1,17 +1,19 @@
 import { TestBed } from '@angular/core/testing';
 import { MediaService } from './media.service';
 import { PeerConnectionService } from './peer-connection.service';
+import { BATTERY_SAVER_STORAGE_KEY, SAVER_SEND_LIMITS } from '../utils/video-quality.util';
 
 interface FakeTrack {
   kind: 'audio' | 'video';
   enabled: boolean;
   stop: ReturnType<typeof vi.fn>;
+  applyConstraints: ReturnType<typeof vi.fn>;
   contentHint?: string;
   onended?: (() => void) | null;
 }
 
 function fakeStream(kinds: FakeTrack['kind'][] = ['audio', 'video']) {
-  const tracks: FakeTrack[] = kinds.map((kind) => ({ kind, enabled: true, stop: vi.fn() }));
+  const tracks: FakeTrack[] = kinds.map((kind) => ({ kind, enabled: true, stop: vi.fn(), applyConstraints: vi.fn(async () => undefined) }));
   const stream = {
     getTracks: () => tracks,
     getAudioTracks: () => tracks.filter((t) => t.kind === 'audio'),
@@ -38,7 +40,7 @@ describe('MediaService', () => {
   let getUserMedia: ReturnType<typeof vi.fn>;
   let enumerateDevices: ReturnType<typeof vi.fn>;
   let getDisplayMedia: ReturnType<typeof vi.fn> | undefined;
-  let peer: { replaceVideoTrack: ReturnType<typeof vi.fn> };
+  let peer: { replaceVideoTrack: ReturnType<typeof vi.fn>; setSendLimits: ReturnType<typeof vi.fn> };
 
   function setup(): MediaService {
     vi.stubGlobal('navigator', { mediaDevices: { getUserMedia, enumerateDevices, getDisplayMedia } });
@@ -54,10 +56,13 @@ describe('MediaService', () => {
     getUserMedia = vi.fn(async () => fakeStream().stream);
     enumerateDevices = vi.fn(async () => cameras(1));
     getDisplayMedia = undefined;
-    peer = { replaceVideoTrack: vi.fn(async () => true) };
+    peer = { replaceVideoTrack: vi.fn(async () => true), setSendLimits: vi.fn(async () => undefined) };
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
 
   it('start() asks for the call constraints from the spec', async () => {
     const media = setup();
@@ -354,6 +359,69 @@ describe('MediaService', () => {
 
       expect(screen.tracks[0].stop).toHaveBeenCalled();
       expect(media.sharing()).toBe(false);
+    });
+  });
+
+  describe('battery saver', () => {
+    const SAVER_VIDEO = {
+      width: { ideal: 640 },
+      height: { ideal: 360 },
+      frameRate: { ideal: 20, max: 20 },
+    };
+
+    it('is off by default and changes nothing', async () => {
+      const media = setup();
+      expect(media.batterySaver()).toBe(false);
+      expect(peer.setSendLimits).not.toHaveBeenCalled();
+    });
+
+    it('during a call: re-tunes the open camera (same camera) and caps the sender', async () => {
+      const camera = fakeStream();
+      getUserMedia = vi.fn(async () => camera.stream);
+      const media = setup();
+      await media.start();
+      const video = camera.tracks.find((t) => t.kind === 'video')!;
+
+      await media.setBatterySaver(true);
+
+      expect(video.applyConstraints).toHaveBeenCalledWith(SAVER_VIDEO); // no facingMode: never switches camera
+      expect(video.stop).not.toHaveBeenCalled();
+      expect(peer.setSendLimits).toHaveBeenLastCalledWith(SAVER_SEND_LIMITS);
+      expect(localStorage.getItem(BATTERY_SAVER_STORAGE_KEY)).toBe('on');
+
+      await media.toggleBatterySaver();
+
+      expect(video.applyConstraints).toHaveBeenLastCalledWith({ width: { ideal: 1280 }, height: { ideal: 720 } });
+      expect(peer.setSendLimits).toHaveBeenLastCalledWith(null);
+      expect(localStorage.getItem(BATTERY_SAVER_STORAGE_KEY)).toBe('off');
+    });
+
+    it('keeps going when the camera refuses the new constraints', async () => {
+      const camera = fakeStream();
+      camera.tracks.find((t) => t.kind === 'video')!.applyConstraints.mockRejectedValue(domError('OverconstrainedError'));
+      getUserMedia = vi.fn(async () => camera.stream);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const media = setup();
+      await media.start();
+
+      await expect(media.setBatterySaver(true)).resolves.toBeUndefined();
+      expect(media.batterySaver()).toBe(true);
+      expect(peer.setSendLimits).toHaveBeenLastCalledWith(SAVER_SEND_LIMITS);
+      warn.mockRestore();
+    });
+
+    it('a saved choice applies from the start: lighter camera and capped sender', async () => {
+      localStorage.setItem(BATTERY_SAVER_STORAGE_KEY, 'on');
+      const media = setup();
+
+      expect(media.batterySaver()).toBe(true);
+      expect(peer.setSendLimits).toHaveBeenCalledWith(SAVER_SEND_LIMITS);
+
+      await media.start();
+      expect(getUserMedia).toHaveBeenCalledWith({
+        video: { facingMode: 'user', ...SAVER_VIDEO },
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
     });
   });
 });
