@@ -45,9 +45,9 @@ export class ShellComponent implements OnInit {
   protected readonly storage = inject(MediaStorageService);
 
   protected readonly links: NavLink[] = [
-    { path: '/camera', icon: 'photo_camera', label: 'Camera' },
     { path: '/call', icon: 'video_call', label: 'Call' },
-    { path: '/gallery', icon: 'photo_library', label: 'Gallery' },
+    // { path: '/camera', icon: 'photo_camera', label: 'Camera' },
+    // { path: '/gallery', icon: 'photo_library', label: 'Gallery' },
   ];
 
   private readonly router = inject(Router);
