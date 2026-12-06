@@ -1,8 +1,9 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { provideRouter, Router } from '@angular/router';
-import { Subject } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { CameraError } from '../../core/services/camera.service';
 import { CallNotice, CallService, CallState } from '../../core/services/call.service';
 import { ChatEntry, ChatService } from '../../core/services/chat.service';
@@ -12,7 +13,7 @@ import { PeerConnectionService } from '../../core/services/peer-connection.servi
 import { RecorderService } from '../../core/services/recorder.service';
 import { WakeLockService } from '../../core/services/wake-lock.service';
 import { NAME_STORAGE_KEY } from '../../core/utils/display-name.util';
-import { CONTROLS_HIDE_DELAY_MS, RoomComponent } from './room.component';
+import { CHAT_FULL_WIDTH_QUERY, CONTROLS_HIDE_DELAY_MS, RoomComponent } from './room.component';
 
 class FakeCall {
   state = signal<CallState>('idle');
@@ -178,6 +179,56 @@ describe('RoomComponent', () => {
     expect(chat.togglePanel).toHaveBeenCalled();
     expect(q('mat-sidenav')?.classList).toContain('mat-drawer-opened');
     expect(q('mat-sidenav app-chat-panel')).toBeTruthy();
+  });
+
+  describe('their video while the chat is open', () => {
+    /** Pretend the screen is phone-narrow (the chat covers everything) or not. */
+    function screen(narrow: boolean): void {
+      vi.spyOn(TestBed.inject(BreakpointObserver), 'observe').mockImplementation((query) =>
+        of({ matches: narrow && query === CHAT_FULL_WIDTH_QUERY, breakpoints: {} }),
+      );
+    }
+
+    function openChat(): void {
+      create();
+      call.peerName.set('Bob');
+      setState('in-call');
+      chat.panelOpen.set(true);
+      fixture.detectChanges();
+    }
+
+    const mini = () => q('mat-sidenav .mini') as HTMLButtonElement | null;
+
+    it('phone: floats over the chat, and a tap goes back to the call', () => {
+      screen(true);
+      openChat();
+
+      expect(mini()).toBeTruthy();
+      const video = mini()!.querySelector('video')!;
+      expect(video.muted).toBe(true); // the big video plays the audio
+      expect(mini()!.getAttribute('aria-label')).toBe('Back to the video call with Bob');
+
+      mini()!.click();
+      expect(chat.closePanel).toHaveBeenCalled();
+      fixture.detectChanges();
+      expect(mini()).toBeNull();
+    });
+
+    it('phone: shows their initial when their camera is off', () => {
+      screen(true);
+      openChat();
+      chat.remoteState.set({ mic: true, cam: false, screen: false, recording: false });
+      fixture.detectChanges();
+
+      expect(mini()!.querySelector('video')).toBeNull();
+      expect(mini()!.textContent).toContain('B');
+    });
+
+    it('wide screen: not needed, the video stays visible beside the chat', () => {
+      screen(false);
+      openChat();
+      expect(mini()).toBeNull();
+    });
   });
 
   describe("the other person's state (from the data channel)", () => {

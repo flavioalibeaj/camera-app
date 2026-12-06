@@ -12,6 +12,25 @@
     (openedChange)="$event && chatPanel.focusInput()"
   >
     <app-chat-panel #chatPanel />
+
+    @if (showMini()) {
+      <!-- Muted: the big (hidden) video behind the chat still plays their audio. -->
+      <button
+        type="button"
+        class="mini"
+        cdkDrag
+        cdkDragBoundary=".chat-nav"
+        (cdkDragStarted)="miniDragStarted()"
+        (click)="miniClicked()"
+        [attr.aria-label]="'Back to the video call with ' + peerLabel()"
+      >
+        @if (remoteCamOff()) {
+          <span class="mini-avatar" aria-hidden="true">{{ peerInitial() }}</span>
+        } @else {
+          <video [srcObject]="peer.remoteStream()" [muted]="true" [class.screen]="remoteSharing()" autoplay playsinline></video>
+        }
+      </button>
+    }
   </mat-sidenav>
 
   <mat-sidenav-content>
