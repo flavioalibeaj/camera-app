@@ -1,0 +1,49 @@
+@let m = message();
+@if (first() && !m.mine) {
+  <div class="name">{{ m.from }}</div>
+}
+<div class="row">
+  <div
+    class="bubble"
+    appSwipe
+    swipePointers="touch"
+    [swipeThreshold]="swipeReplyPx"
+    [style.transform]="offset() ? 'translateX(' + offset() + 'px)' : null"
+    (swipeMove)="onSwipeMove($event)"
+    (swiped)="onSwiped($event)"
+  >
+    @if (m.replyTo; as q) {
+      <button
+        type="button"
+        class="quote"
+        (click)="showQuoted.emit(q.id)"
+        [attr.aria-label]="'In reply to ' + quoteFrom() + ': ' + q.text + '. Show that message.'"
+      >
+        <span class="quote-name">{{ quoteFrom() }}</span>
+        <span class="quote-text">{{ q.text }}</span>
+      </button>
+    }
+    <!-- {{ }} escapes HTML: a message can never inject markup. -->
+    <span class="text">{{ m.text }}</span>
+    @if (last() || m.status) {
+      <!-- Floats into the last line's bottom-right corner (or a line of its own if there's no room). -->
+      <span class="stamp">
+        @if (last()) {
+          <time [attr.datetime]="m.sentAt | date: 'yyyy-MM-ddTHH:mm'">{{ m.sentAt | date: 'HH:mm' }}</time>
+        }
+        @if (m.mine && m.status; as status) {
+          <mat-icon
+            class="status"
+            [class.read]="status === 'read'"
+            [attr.aria-label]="statusIcon[status].label"
+            [matTooltip]="statusIcon[status].label"
+            >{{ statusIcon[status].icon }}</mat-icon
+          >
+        }
+      </span>
+    }
+  </div>
+  <button mat-icon-button class="reply" type="button" (click)="reply.emit()" aria-label="Reply" matTooltip="Reply">
+    <mat-icon>reply</mat-icon>
+  </button>
+</div>

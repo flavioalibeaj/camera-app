@@ -1,0 +1,131 @@
+@use '../chat-quote';
+
+:host {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 85%;
+}
+
+// A new group: more room above it.
+:host(.first:not(:first-child)) {
+  margin-top: 10px;
+}
+
+:host(.mine) {
+  align-self: flex-end;
+  align-items: flex-end;
+
+  .row {
+    flex-direction: row-reverse;
+  }
+
+  .bubble {
+    background: var(--mat-sys-primary);
+    color: var(--mat-sys-on-primary);
+  }
+
+  // On the primary-colored bubble, "read" stands out by full opacity instead of color.
+  .stamp {
+    color: var(--mat-sys-on-primary);
+    opacity: 0.75;
+  }
+  .status.read {
+    color: var(--mat-sys-on-primary);
+  }
+  .stamp:has(.read) {
+    opacity: 1;
+  }
+
+  // The quote uses the bubble's own text color.
+  .bubble .quote {
+    border-left-color: currentColor;
+    background: rgb(255 255 255 / 18%);
+  }
+}
+
+.name {
+  font: var(--mat-sys-label-small);
+  color: var(--mat-sys-on-surface-variant);
+  margin: 0 0 2px 12px;
+}
+
+// The reply arrow sits beside the bubble: after theirs, before mine.
+.row {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.bubble {
+  min-width: 0;
+  padding: 6px 12px;
+  transition: transform 150ms;
+  border-radius: 16px;
+  background: var(--mat-sys-surface-container-high);
+  overflow-wrap: anywhere; // long links/words never overflow the panel
+
+  // flow-root: the bubble grows around the floated stamp.
+  display: flow-root;
+}
+
+// The bubble follows the finger exactly; it only animates back.
+:host(.swiping) .bubble {
+  transition: none;
+}
+
+// Jumped to from a quote.
+:host(.flash) .bubble {
+  animation: flash 1.5s ease-out;
+}
+
+@keyframes flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 3px var(--mat-sys-tertiary);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+.text {
+  white-space: pre-wrap; // keep the sender's line breaks
+}
+
+// Time + ticks in the bubble's bottom-right corner.
+.stamp {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 6px 0 -4px 10px;
+  font: var(--mat-sys-label-small);
+  line-height: 1;
+  color: var(--mat-sys-on-surface-variant);
+  white-space: nowrap;
+}
+
+.status {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+
+  &.read {
+    color: var(--mat-sys-primary);
+  }
+}
+
+// Shown on hover / keyboard focus (desktop), and while swiping (touch).
+.reply {
+  flex: none;
+  opacity: 0;
+  transition: opacity 150ms;
+  color: var(--mat-sys-on-surface-variant);
+
+  :host(:hover) &,
+  :host(:focus-within) &,
+  :host(.swiping) & {
+    opacity: 1;
+  }
+}

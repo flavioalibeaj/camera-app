@@ -21,6 +21,7 @@ import { extensionForMime } from '../../../core/utils/mime.util';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/confirm-dialog/confirm-dialog.component';
 import { BytesPipe } from '../../../shared/pipes/bytes.pipe';
 import { DurationPipe } from '../../../shared/pipes/duration.pipe';
+import { SwipeDirection, SwipeDirective } from '../../../shared/swipe/swipe.directive';
 
 export interface MediaViewerData {
   items: MediaItem[];
@@ -49,10 +50,10 @@ export function mediaFileName(item: MediaItem): string {
 
 @Component({
   selector: 'app-media-viewer-dialog',
-  imports: [DatePipe, MatButtonModule, MatIconModule, MatTooltipModule, BytesPipe, DurationPipe],
+  imports: [DatePipe, MatButtonModule, MatIconModule, MatTooltipModule, BytesPipe, DurationPipe, SwipeDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="viewer" (touchstart)="onTouchStart($event)" (touchend)="onTouchEnd($event)">
+    <div class="viewer" appSwipe swipePointers="touch" [swipeThreshold]="swipeThreshold" (swiped)="onSwiped($event)">
       <header class="bar">
         <button mat-icon-button (click)="close()" aria-label="Close" matTooltip="Close">
           <mat-icon>close</mat-icon>
@@ -199,7 +200,7 @@ export class MediaViewerDialogComponent {
   private readonly file = computed(
     () => new File([this.item().blob], this.fileName(), { type: this.item().mimeType.split(';')[0] }),
   );
-  private touchStartX: number | null = null;
+  protected readonly swipeThreshold = SWIPE_THRESHOLD_PX;
 
   constructor() {
     // One object URL at a time; revoke the previous one whenever the item changes.
@@ -259,15 +260,9 @@ export class MediaViewerDialogComponent {
     }
   }
 
-  protected onTouchStart(event: TouchEvent): void {
-    this.touchStartX = event.changedTouches[0]?.clientX ?? null;
-  }
-
-  protected onTouchEnd(event: TouchEvent): void {
-    if (this.touchStartX == null) return;
-    const dx = (event.changedTouches[0]?.clientX ?? this.touchStartX) - this.touchStartX;
-    this.touchStartX = null;
-    if (dx > SWIPE_THRESHOLD_PX) this.prev();
-    else if (dx < -SWIPE_THRESHOLD_PX) this.next();
+  /** Swipe like flipping pages: right goes back, left goes forward. */
+  protected onSwiped(direction: SwipeDirection): void {
+    if (direction === 'right') this.prev();
+    else this.next();
   }
 }

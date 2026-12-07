@@ -8,65 +8,15 @@
 <!-- role="log" + aria-live: screen readers announce new messages as they arrive. -->
 <div #list class="list" role="log" aria-live="polite" aria-label="Chat messages">
   @for (row of rows(); track row.m.id) {
-    @let m = row.m;
-    @let dx = swipe()?.id === m.id ? swipe()!.dx : 0;
-    <div
-      class="message"
-      [class.mine]="m.mine"
-      [class.first]="row.first"
-      [class.flash]="flashId() === m.id"
-      [class.swiping]="dx > 0"
-      [attr.data-id]="m.id"
-    >
-      @if (row.first && !m.mine) {
-        <div class="name">{{ m.from }}</div>
-      }
-      <div class="row">
-        <!-- Touch: swipe the bubble right to reply. -->
-        <div
-          class="bubble"
-          [style.transform]="dx ? 'translateX(' + dx + 'px)' : null"
-          (pointerdown)="onPointerDown($event, m)"
-          (pointermove)="onPointerMove($event)"
-          (pointerup)="onPointerUp(m)"
-          (pointercancel)="endSwipe()"
-        >
-          @if (m.replyTo; as q) {
-            <button
-              type="button"
-              class="quote"
-              (click)="jumpTo(q.id)"
-              [attr.aria-label]="'In reply to ' + quoteName(q) + ': ' + q.text + '. Show that message.'"
-            >
-              <span class="quote-name">{{ quoteName(q) }}</span>
-              <span class="quote-text">{{ q.text }}</span>
-            </button>
-          }
-          <!-- {{ }} escapes HTML: a message can never inject markup. -->
-          <span class="text">{{ m.text }}</span>
-          @if (row.last || m.status) {
-            <!-- Floats into the last line's bottom-right corner (or a line of its own if there's no room). -->
-            <span class="stamp">
-              @if (row.last) {
-                <time [attr.datetime]="m.sentAt | date: 'yyyy-MM-ddTHH:mm'">{{ m.sentAt | date: 'HH:mm' }}</time>
-              }
-              @if (m.mine && m.status; as status) {
-                <mat-icon
-                  class="status"
-                  [class.read]="status === 'read'"
-                  [attr.aria-label]="statusIcon[status].label"
-                  [matTooltip]="statusIcon[status].label"
-                  >{{ statusIcon[status].icon }}</mat-icon
-                >
-              }
-            </span>
-          }
-        </div>
-        <button mat-icon-button class="reply" type="button" (click)="startReply(m)" aria-label="Reply" matTooltip="Reply">
-          <mat-icon>reply</mat-icon>
-        </button>
-      </div>
-    </div>
+    <app-chat-message
+      [message]="row.m"
+      [first]="row.first"
+      [last]="row.last"
+      [flash]="flashId() === row.m.id"
+      [quoteFrom]="row.m.replyTo ? quoteName(row.m.replyTo) : ''"
+      (reply)="startReply(row.m)"
+      (showQuoted)="jumpTo($event)"
+    />
   } @empty {
     <p class="empty">Messages go straight to {{ peerLabel() }} and disappear when the call ends.</p>
   }
