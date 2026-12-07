@@ -9,30 +9,62 @@
 <div #list class="list" role="log" aria-live="polite" aria-label="Chat messages">
   @for (row of rows(); track row.m.id) {
     @let m = row.m;
-    <div class="message" [class.mine]="m.mine" [class.first]="row.first">
+    @let dx = swipe()?.id === m.id ? swipe()!.dx : 0;
+    <div
+      class="message"
+      [class.mine]="m.mine"
+      [class.first]="row.first"
+      [class.flash]="flashId() === m.id"
+      [class.swiping]="dx > 0"
+      [attr.data-id]="m.id"
+    >
       @if (row.first && !m.mine) {
         <div class="name">{{ m.from }}</div>
       }
-      <div class="bubble">
-        <!-- {{ }} escapes HTML: a message can never inject markup. -->
-        <span class="text">{{ m.text }}</span>
-        @if (row.last || m.status) {
-          <!-- Floats into the last line's bottom-right corner (or a line of its own if there's no room). -->
-          <span class="stamp">
-            @if (row.last) {
-              <time [attr.datetime]="m.sentAt | date: 'yyyy-MM-ddTHH:mm'">{{ m.sentAt | date: 'HH:mm' }}</time>
-            }
-            @if (m.mine && m.status; as status) {
-              <mat-icon
-                class="status"
-                [class.read]="status === 'read'"
-                [attr.aria-label]="statusIcon[status].label"
-                [matTooltip]="statusIcon[status].label"
-                >{{ statusIcon[status].icon }}</mat-icon
-              >
-            }
-          </span>
-        }
+      <div class="row">
+        <!-- Touch: swipe the bubble right to reply. -->
+        <div
+          class="bubble"
+          [style.transform]="dx ? 'translateX(' + dx + 'px)' : null"
+          (pointerdown)="onPointerDown($event, m)"
+          (pointermove)="onPointerMove($event)"
+          (pointerup)="onPointerUp(m)"
+          (pointercancel)="endSwipe()"
+        >
+          @if (m.replyTo; as q) {
+            <button
+              type="button"
+              class="quote"
+              (click)="jumpTo(q.id)"
+              [attr.aria-label]="'In reply to ' + quoteName(q) + ': ' + q.text + '. Show that message.'"
+            >
+              <span class="quote-name">{{ quoteName(q) }}</span>
+              <span class="quote-text">{{ q.text }}</span>
+            </button>
+          }
+          <!-- {{ }} escapes HTML: a message can never inject markup. -->
+          <span class="text">{{ m.text }}</span>
+          @if (row.last || m.status) {
+            <!-- Floats into the last line's bottom-right corner (or a line of its own if there's no room). -->
+            <span class="stamp">
+              @if (row.last) {
+                <time [attr.datetime]="m.sentAt | date: 'yyyy-MM-ddTHH:mm'">{{ m.sentAt | date: 'HH:mm' }}</time>
+              }
+              @if (m.mine && m.status; as status) {
+                <mat-icon
+                  class="status"
+                  [class.read]="status === 'read'"
+                  [attr.aria-label]="statusIcon[status].label"
+                  [matTooltip]="statusIcon[status].label"
+                  >{{ statusIcon[status].icon }}</mat-icon
+                >
+              }
+            </span>
+          }
+        </div>
+        <button mat-icon-button class="reply" type="button" (click)="startReply(m)" aria-label="Reply" matTooltip="Reply">
+          <mat-icon>reply</mat-icon>
+        </button>
       </div>
     </div>
   } @empty {
@@ -48,6 +80,18 @@
   }
 </div>
 
+@if (replyTarget(); as r) {
+  <div class="reply-bar">
+    <div class="quote static">
+      <span class="quote-name">Replying to {{ r.mine ? 'yourself' : r.from }}</span>
+      <span class="quote-text">{{ r.text }}</span>
+    </div>
+    <button mat-icon-button type="button" (click)="cancelReply()" aria-label="Cancel reply" matTooltip="Cancel reply">
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+}
+
 <form class="composer" (submit)="send($event)">
   <mat-form-field appearance="outline" subscriptSizing="dynamic" class="field">
     <textarea
@@ -57,6 +101,7 @@
       [value]="draft()"
       (input)="onInput(input.value)"
       (keydown.enter)="onEnter($event)"
+      (keydown.escape)="onEscape($event)"
       [maxLength]="max"
       [disabled]="!chat.channelOpen()"
       [placeholder]="chat.channelOpen() ? 'Message' : 'Connecting…'"

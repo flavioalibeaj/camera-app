@@ -1,7 +1,9 @@
-import type { DataMessage } from '../models/data-message';
+import type { DataMessage, ReplyQuote } from '../models/data-message';
 import { MAX_NAME_LENGTH } from './display-name.util';
 
 export const MAX_CHAT_LENGTH = 1000;
+/** How much of the answered message a reply carries. */
+export const MAX_QUOTE_LENGTH = 200;
 /** Most message ids in one receipt (keeps it well under the frame size cap). */
 export const MAX_RECEIPT_IDS = 50;
 
@@ -29,7 +31,9 @@ export function parseDataMessage(raw: unknown): DataMessage | null {
     const { id, from, text, sentAt } = value;
     if (!isString(id, 1, 100) || !isString(from, 1, MAX_NAME_LENGTH) || !isString(text, 1, MAX_CHAT_LENGTH)) return null;
     if (typeof sentAt !== 'number' || !Number.isFinite(sentAt)) return null;
-    return { type: 'chat', id, from, text, sentAt };
+    // A broken quote only loses the quote, not the message.
+    const replyTo = parseQuote(value['replyTo']);
+    return replyTo ? { type: 'chat', id, from, text, sentAt, replyTo } : { type: 'chat', id, from, text, sentAt };
   }
 
   if (value['type'] === 'state') {
@@ -54,6 +58,13 @@ export function parseDataMessage(raw: unknown): DataMessage | null {
   }
 
   return null; // unknown type: maybe a newer version of the app; ignore it
+}
+
+function parseQuote(value: unknown): ReplyQuote | null {
+  if (!isObject(value)) return null;
+  const { id, from, text } = value;
+  if (!isString(id, 1, 100) || !isString(from, 1, MAX_NAME_LENGTH) || !isString(text, 1, MAX_QUOTE_LENGTH)) return null;
+  return { id, from, text };
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

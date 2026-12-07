@@ -116,12 +116,93 @@ describe('ChatPanelComponent', () => {
     expect(chat.notifyTyping).toHaveBeenCalledWith('Hel');
   });
 
+  describe('replies', () => {
+    const reply = (index: number) =>
+      (el().querySelectorAll('.message')[index].querySelector('[aria-label="Reply"]') as HTMLButtonElement).click();
+    const replyBar = () => el().querySelector('.reply-bar');
+
+    beforeEach(() => {
+      chat.messages.set([entry('Mine', true), entry('Theirs', false)]);
+      fixture.detectChanges();
+    });
+
+    it('reply to theirs: shows who and what above the box, and sends it as a reply', () => {
+      reply(1);
+      fixture.detectChanges();
+      expect(replyBar()!.textContent).toContain('Replying to Bob');
+      expect(replyBar()!.textContent).toContain('Theirs');
+      expect(document.activeElement).toBe(textarea());
+
+      type('Answer');
+      pressEnter();
+      expect(chat.send).toHaveBeenCalledWith('Answer', chat.messages()[1]);
+      expect(replyBar()).toBeNull(); // done
+    });
+
+    it('can reply to my own message too', () => {
+      reply(0);
+      fixture.detectChanges();
+      expect(replyBar()!.textContent).toContain('Replying to yourself');
+    });
+
+    it('the close button and Esc cancel the reply', () => {
+      reply(1);
+      fixture.detectChanges();
+      (el().querySelector('[aria-label="Cancel reply"]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(replyBar()).toBeNull();
+
+      reply(1);
+      fixture.detectChanges();
+      textarea().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      fixture.detectChanges();
+      expect(replyBar()).toBeNull();
+    });
+
+    it('swiping a message right (touch) replies to it; a short swipe does not', () => {
+      const bubble = el().querySelectorAll('.bubble')[1] as HTMLElement;
+      const swipe = (dx: number) => {
+        const at = (type: string, x: number) =>
+          bubble.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: 1, clientX: x, clientY: 100 }));
+        at('pointerdown', 10);
+        at('pointermove', 10 + dx);
+        fixture.detectChanges();
+        at('pointerup', 10 + dx);
+        fixture.detectChanges();
+      };
+
+      swipe(20);
+      expect(replyBar()).toBeNull();
+      swipe(80);
+      expect(replyBar()!.textContent).toContain('Replying to Bob');
+    });
+
+    it('shows the quote in a reply, "You" for my own message, and tapping it jumps there', () => {
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      chat.messages.update((list) => [
+        ...list,
+        { ...entry('Re: mine', false), replyTo: { id: 'Mine', from: 'Alice', text: 'Mine' } },
+        { ...entry('Re: theirs', true), replyTo: { id: 'Theirs', from: 'Bob', text: 'Theirs' } },
+      ]);
+      fixture.detectChanges();
+
+      const quotes = [...el().querySelectorAll('.bubble .quote')];
+      expect(quotes.map((q) => q.querySelector('.quote-name')!.textContent)).toEqual(['You', 'Bob']);
+
+      (quotes[0] as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(scrollIntoView).toHaveBeenCalled();
+      expect(el().querySelector('[data-id="Mine"]')!.classList).toContain('flash');
+    });
+  });
+
   it('Enter sends and clears the box', () => {
     type('Hello');
     const event = pressEnter();
 
     expect(event.defaultPrevented).toBe(true);
-    expect(chat.send).toHaveBeenCalledWith('Hello');
+    expect(chat.send).toHaveBeenCalledWith('Hello', null);
     expect(textarea().value).toBe('');
   });
 
@@ -140,7 +221,7 @@ describe('ChatPanelComponent', () => {
 
     type('Hey');
     sendButton().click();
-    expect(chat.send).toHaveBeenCalledWith('Hey');
+    expect(chat.send).toHaveBeenCalledWith('Hey', null);
   });
 
   it('keeps the text when sending fails', () => {

@@ -13,6 +13,19 @@ export interface ChatMessage {
   from: string; // the sender's display name
   text: string; // 1–1000 characters
   sentAt: number; // Date.now() on the sender's clock
+  /** Set when this message answers an earlier one (either person's). */
+  replyTo?: ReplyQuote;
+}
+
+/**
+ * A copy of the message being answered: id (to jump to it), who wrote it and
+ * the start of its text. A copy rather than just the id, so the quote shows
+ * even if the receiver can't find the original.
+ */
+export interface ReplyQuote {
+  id: string;
+  from: string;
+  text: string; // at most MAX_QUOTE_LENGTH characters
 }
 
 /**

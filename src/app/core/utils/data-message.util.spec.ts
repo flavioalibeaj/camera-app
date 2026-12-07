@@ -1,4 +1,4 @@
-import { MAX_CHAT_LENGTH, MAX_RECEIPT_IDS, parseDataMessage } from './data-message.util';
+import { MAX_CHAT_LENGTH, MAX_QUOTE_LENGTH, MAX_RECEIPT_IDS, parseDataMessage } from './data-message.util';
 
 const chat = { type: 'chat', id: 'm1', from: 'Bob', text: 'Hi!', sentAt: 1_700_000_000_000 };
 const state = { type: 'state', mic: false, cam: true, screen: false, recording: true };
@@ -13,6 +13,13 @@ describe('parseDataMessage', () => {
 
   it('accepts a state message', () => {
     expect(parseDataMessage(json(state))).toEqual(state);
+  });
+
+  it('accepts a reply, and a broken quote only loses the quote', () => {
+    const replyTo = { id: 'm0', from: 'Alice', text: 'Earlier' };
+    expect(parseDataMessage(json({ ...chat, replyTo }))).toEqual({ ...chat, replyTo });
+    expect(parseDataMessage(json({ ...chat, replyTo: { ...replyTo, text: 'x'.repeat(MAX_QUOTE_LENGTH + 1) } }))).toEqual(chat);
+    expect(parseDataMessage(json({ ...chat, replyTo: 'm0' }))).toEqual(chat);
   });
 
   it('accepts typing and receipt messages', () => {

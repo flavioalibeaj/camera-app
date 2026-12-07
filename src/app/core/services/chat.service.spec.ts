@@ -126,6 +126,18 @@ describe('ChatService', () => {
     expect(chat.messages()).toEqual([{ ...sent, mine: true, status: 'sent' }]);
   });
 
+  it('send() can reply to a message, carrying a short quote of it', () => {
+    const channel = openChannel();
+    channel.receive(incoming('x'.repeat(500), 'their-id'));
+    channel.send.mockClear();
+
+    chat.send('Answer', chat.messages()[0]);
+
+    const [sent] = channel.sent() as { replyTo: unknown }[];
+    expect(sent.replyTo).toEqual({ id: 'their-id', from: 'Bob', text: 'x'.repeat(200) });
+    expect(chat.messages()[1].replyTo).toEqual(sent.replyTo);
+  });
+
   it('send() refuses empty or too-long text, and anything before the channel is open', () => {
     expect(chat.send('too early')).toBe(false);
     const channel = connect();

@@ -35,6 +35,13 @@
   align-items: flex-start;
   max-width: 85%;
 
+  // The reply arrow sits beside the bubble: after theirs, before mine.
+  .row {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+  }
+
   // A new group: more room above it.
   &.first:not(:first-child) {
     margin-top: 10px;
@@ -43,6 +50,10 @@
   &.mine {
     align-self: flex-end;
     align-items: flex-end;
+
+    .row {
+      flex-direction: row-reverse;
+    }
 
     .bubble {
       background: var(--mat-sys-primary);
@@ -60,6 +71,97 @@
     .stamp:has(.read) {
       opacity: 1;
     }
+  }
+}
+
+// Shown on hover / keyboard focus (desktop), and while swiping (touch).
+.reply {
+  flex: none;
+  opacity: 0;
+  transition: opacity 150ms;
+  color: var(--mat-sys-on-surface-variant);
+
+  .message:hover &,
+  .message:focus-within &,
+  .message.swiping & {
+    opacity: 1;
+  }
+}
+
+// The bubble follows the finger exactly; it only animates back.
+.message.swiping .bubble {
+  transition: none;
+}
+
+// On my (primary-colored) bubble the quote uses the bubble's own text color.
+.message.mine .bubble .quote {
+  border-left-color: currentColor;
+  background: rgb(255 255 255 / 18%);
+}
+
+// Jumped to from a quote.
+.message.flash .bubble {
+  animation: flash 1.5s ease-out;
+}
+
+@keyframes flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 3px var(--mat-sys-tertiary);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+// The answered message, inside a reply bubble and above the message box.
+.quote {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 2px 0 4px;
+  padding: 4px 8px;
+  border: 0;
+  border-left: 3px solid var(--mat-sys-tertiary);
+  border-radius: 6px;
+  background: rgb(0 0 0 / 8%);
+  color: inherit;
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+
+  &.static {
+    cursor: default;
+    margin: 0;
+    min-width: 0;
+    flex: 1;
+  }
+}
+
+.quote-name {
+  font: var(--mat-sys-label-medium);
+  font-weight: 600;
+}
+
+.quote-text {
+  font: var(--mat-sys-body-small);
+  opacity: 0.85;
+  white-space: pre-wrap;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.reply-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 0 16px;
+  border-top: 1px solid var(--mat-sys-outline-variant);
+
+  + .composer {
+    border-top: 0;
   }
 }
 
@@ -144,7 +246,10 @@
 }
 
 .bubble {
+  min-width: 0;
   padding: 6px 12px;
+  touch-action: pan-y; // vertical: scroll the list; horizontal: swipe to reply
+  transition: transform 150ms;
   border-radius: 16px;
   background: var(--mat-sys-surface-container-high);
   overflow-wrap: anywhere; // long links/words never overflow the panel

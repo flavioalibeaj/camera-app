@@ -1,7 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, effect, inject, Injectable, signal, untracked } from '@angular/core';
 import type { ChatMessage, DataMessage, ReceiptStatus, RemoteMediaState } from '../models/data-message';
-import { MAX_CHAT_LENGTH, MAX_RECEIPT_IDS, parseDataMessage } from '../utils/data-message.util';
+import { MAX_CHAT_LENGTH, MAX_QUOTE_LENGTH, MAX_RECEIPT_IDS, parseDataMessage } from '../utils/data-message.util';
 import { readStoredName } from '../utils/display-name.util';
 import { rtcLog } from '../utils/rtc-log';
 import { MediaService } from './media.service';
@@ -96,8 +96,8 @@ export class ChatService {
     });
   }
 
-  /** Sends a chat message. Resolves `false` if it couldn't be sent. */
-  send(text: string): boolean {
+  /** Sends a chat message, optionally as a reply to `replyTo`. `false` if it couldn't be sent. */
+  send(text: string, replyTo?: ChatMessage | null): boolean {
     const trimmed = text.trim();
     if (!trimmed || trimmed.length > MAX_CHAT_LENGTH || !this.channelOpen()) return false;
 
@@ -108,6 +108,9 @@ export class ChatService {
       text: trimmed,
       sentAt: Date.now(),
     };
+    if (replyTo) {
+      message.replyTo = { id: replyTo.id, from: replyTo.from, text: replyTo.text.slice(0, MAX_QUOTE_LENGTH) };
+    }
     if (!this.post(message)) return false;
     this.messages.update((list) => [...list, { ...message, mine: true, status: 'sent' }]);
     // The message itself ends the other side's "typing…": no need to say so.
