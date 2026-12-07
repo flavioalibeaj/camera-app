@@ -27,6 +27,7 @@ import { Router } from '@angular/router';
 import { map } from 'rxjs';
 import { CallService, CallState } from '../../core/services/call.service';
 import { ChatService } from '../../core/services/chat.service';
+import { RemoteStateService } from '../../core/services/remote-state.service';
 import { MediaService } from '../../core/services/media.service';
 import { PeerConnectionService } from '../../core/services/peer-connection.service';
 import { RecorderService } from '../../core/services/recorder.service';
@@ -76,6 +77,7 @@ export class RoomComponent implements OnInit {
   protected readonly peer = inject(PeerConnectionService);
   protected readonly media = inject(MediaService);
   protected readonly chat = inject(ChatService);
+  private readonly remoteState = inject(RemoteStateService);
   protected readonly recorder = inject(RecorderService);
   private readonly router = inject(Router);
   private readonly snackBar = inject(MatSnackBar);
@@ -93,17 +95,17 @@ export class RoomComponent implements OnInit {
   protected readonly peerLabel = computed(() => this.call.peerName() ?? 'The other person');
   protected readonly peerInitial = computed(() => (this.call.peerName()?.trim()[0] ?? '?').toUpperCase());
   /** The other person's state, sent over the data channel (null until they tell us). */
-  protected readonly remoteMicOff = computed(() => this.chat.remoteState()?.mic === false);
+  protected readonly remoteMicOff = computed(() => this.remoteState.state()?.mic === false);
   protected readonly remoteCamOff = computed(() => {
-    const remote = this.chat.remoteState();
+    const remote = this.remoteState.state();
     return this.showRemote() && remote?.cam === false && !remote.screen;
   });
   /** A shared screen must never be cropped: show it whole, even on a phone. */
-  protected readonly remoteSharing = computed(() => this.chat.remoteState()?.screen === true);
+  protected readonly remoteSharing = computed(() => this.remoteState.state()?.screen === true);
   /** "REC 00:42" */
   protected readonly recTime = computed(() => formatDuration(this.recorder.seconds()));
   /** They told us (data channel) that they are recording this call. */
-  protected readonly remoteRecording = computed(() => this.showRemote() && this.chat.remoteState()?.recording === true);
+  protected readonly remoteRecording = computed(() => this.showRemote() && this.remoteState.state()?.recording === true);
   protected readonly needsClick = signal(false);
   protected readonly controlsVisible = signal(true);
 

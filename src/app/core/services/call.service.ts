@@ -3,6 +3,7 @@ import { Observable, Subject, Subscription } from 'rxjs';
 import type { JoinedPayload, PeerJoinedPayload, SignalPayload } from '../models/signal-message';
 import { rtcLog } from '../utils/rtc-log';
 import { ChatService } from './chat.service';
+import { RemoteStateService } from './remote-state.service';
 import { MediaService } from './media.service';
 import { PeerConnectionService } from './peer-connection.service';
 import { SignalingService } from './signaling.service';
@@ -43,6 +44,9 @@ export class CallService {
   private readonly signaling = inject(SignalingService);
   private readonly peer = inject(PeerConnectionService);
   private readonly chat = inject(ChatService);
+  // Injected here so it runs for the whole call: it sends our mic/camera state
+  // the moment the data channel opens.
+  private readonly remoteState = inject(RemoteStateService);
 
   readonly state = signal<CallState>('idle');
   readonly roomId = signal<string | null>(null);
@@ -105,6 +109,7 @@ export class CallService {
     this.teardown();
     this.media.stopAll();
     this.chat.reset(); // peer-to-peer only: the conversation ends with the call
+    this.remoteState.reset();
     this.signaling.disconnect();
     this.peerName.set(null);
     this.state.set('ended');

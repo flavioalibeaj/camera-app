@@ -1,0 +1,62 @@
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.toast {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: rgb(32 32 32 / 85%);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  text-align: start;
+  font: inherit;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 40%);
+  cursor: pointer;
+  pointer-events: auto; // the column around it lets clicks through to the video
+  user-select: none;
+  transition:
+    transform 200ms,
+    opacity 200ms;
+  animation: toast-in 200ms ease-out;
+
+  &.dragging {
+    transition: none; // follow the finger exactly
+  }
+}
+
+.from {
+  font: var(--mat-sys-label-large);
+  font-weight: 600;
+}
+
+.text {
+  font: var(--mat-sys-body-medium);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

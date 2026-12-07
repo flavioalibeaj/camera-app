@@ -11,6 +11,7 @@ import type { RemoteMediaState } from '../../core/models/data-message';
 import { MediaService } from '../../core/services/media.service';
 import { PeerConnectionService } from '../../core/services/peer-connection.service';
 import { RecorderService } from '../../core/services/recorder.service';
+import { RemoteStateService } from '../../core/services/remote-state.service';
 import { WakeLockService } from '../../core/services/wake-lock.service';
 import { NAME_STORAGE_KEY } from '../../core/utils/display-name.util';
 import { CHAT_FULL_WIDTH_QUERY, CONTROLS_HIDE_DELAY_MS, RoomComponent } from './room.component';
@@ -53,7 +54,6 @@ class FakeChat {
   unread = signal(0);
   panelOpen = signal(false);
   channelOpen = signal(false);
-  remoteState = signal<RemoteMediaState | null>(null);
   remoteTyping = signal(false);
   received$ = new Subject<ChatEntry>();
   openPanel = vi.fn(() => this.panelOpen.set(true));
@@ -81,6 +81,7 @@ describe('RoomComponent', () => {
   let call: FakeCall;
   let media: FakeMedia;
   let chat: FakeChat;
+  let remoteState: { state: ReturnType<typeof signal<RemoteMediaState | null>> };
   let recorder: FakeRecorder;
   let snack: { open: ReturnType<typeof vi.fn> };
   let navigate: ReturnType<typeof vi.spyOn>;
@@ -92,6 +93,7 @@ describe('RoomComponent', () => {
     call = new FakeCall();
     media = new FakeMedia();
     chat = new FakeChat();
+    remoteState = { state: signal<RemoteMediaState | null>(null) };
     recorder = new FakeRecorder();
     snack = { open: vi.fn(() => ({ onAction: () => new Subject<void>() })) };
     wakeLock = { acquire: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
@@ -103,6 +105,7 @@ describe('RoomComponent', () => {
         { provide: PeerConnectionService, useClass: FakePeer },
         { provide: MediaService, useValue: media },
         { provide: ChatService, useValue: chat },
+        { provide: RemoteStateService, useValue: remoteState },
         { provide: RecorderService, useValue: recorder },
         { provide: MatSnackBar, useValue: snack },
         { provide: WakeLockService, useValue: wakeLock },
@@ -221,7 +224,7 @@ describe('RoomComponent', () => {
     it('phone: shows their initial when their camera is off', () => {
       screen(true);
       openChat();
-      chat.remoteState.set({ mic: true, cam: false, screen: false, recording: false });
+      remoteState.state.set({ mic: true, cam: false, screen: false, recording: false });
       fixture.detectChanges();
 
       expect(mini()!.querySelector('video')).toBeNull();
@@ -243,7 +246,7 @@ describe('RoomComponent', () => {
     });
 
     function remote(state: RemoteMediaState | null): void {
-      chat.remoteState.set(state);
+      remoteState.state.set(state);
       fixture.detectChanges();
     }
 
@@ -339,11 +342,11 @@ describe('RoomComponent', () => {
     });
 
     it('shows when the OTHER person is recording', () => {
-      chat.remoteState.set({ mic: true, cam: true, screen: false, recording: true });
+      remoteState.state.set({ mic: true, cam: true, screen: false, recording: true });
       fixture.detectChanges();
       expect(q('.rec')?.textContent).toContain('Bob is recording this call');
 
-      chat.remoteState.set({ mic: true, cam: true, screen: false, recording: false });
+      remoteState.state.set({ mic: true, cam: true, screen: false, recording: false });
       fixture.detectChanges();
       expect(q('.rec')).toBeNull();
     });

@@ -1,13 +1,11 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, effect, inject, Injectable, signal, untracked } from '@angular/core';
-import type { ChatMessage, DataMessage, ReceiptStatus, RemoteMediaState } from '../models/data-message';
-import { MAX_CHAT_LENGTH, MAX_QUOTE_LENGTH, MAX_RECEIPT_IDS, parseDataMessage } from '../utils/data-message.util';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject } from 'rxjs';
+import type { ChatMessage, ReceiptStatus } from '../models/data-message';
+import { MAX_CHAT_LENGTH, MAX_QUOTE_LENGTH, MAX_RECEIPT_IDS } from '../utils/data-message.util';
 import { readStoredName } from '../utils/display-name.util';
-import { rtcLog } from '../utils/rtc-log';
-import { MediaService } from './media.service';
-import { PeerConnectionService } from './peer-connection.service';
-import { RecorderService } from './recorder.service';
+import { DataChannelService } from './data-channel.service';
 
 /** How far one of MY messages got: sent → delivered → read. */
 export type MessageStatus = 'sent' | ReceiptStatus;
@@ -29,22 +27,16 @@ export const TYPING_RESEND_MS = 2000;
 export const TYPING_EXPIRE_MS = 6000;
 
 /**
- * Chat + "my mic/camera state" over the `chat` RTCDataChannel.
- *
- * An RTCDataChannel sends any data (here: small JSON strings) over the SAME
- * peer-to-peer, encrypted (DTLS) connection as the audio and video. It was
- * opened with `{ ordered: true }` and default reliability: like TCP, every
- * message arrives, in order. (Games use `ordered: false, maxRetransmits: 0`:
- * like UDP, a late position update is worthless anyway.)
+ * The chat: messages (and replies), the panel and its unread badge, "typing…"
+ * and delivered/read receipts. Everything travels over the data channel
+ * (DataChannelService), browser to browser.
  *
  * Nothing is stored anywhere: the server never sees the messages, so when
  * the call ends the conversation is gone.
  */
 @Injectable({ providedIn: 'root' })
 export class ChatService {
-  private readonly peer = inject(PeerConnectionService);
-  private readonly media = inject(MediaService);
-  private readonly recorder = inject(RecorderService);
+  private readonly data = inject(DataChannelService);
   private readonly document = inject(DOCUMENT);
 
   readonly messages = signal<ChatEntry[]>([]);
@@ -52,16 +44,11 @@ export class ChatService {
   readonly unread = signal(0);
   readonly panelOpen = signal(false);
   /** Messages can only be sent once the channel is `open`. */
-  readonly channelOpen = signal(false);
-  /** The other person's mic/camera/screen/recording, as they last told us (null = unknown). */
-  readonly remoteState = signal<RemoteMediaState | null>(null);
+  readonly channelOpen = this.data.open;
   /** Each new message from the other person, as it arrives (for the pop-ups over the video). */
   readonly received$ = new Subject<ChatEntry>();
   /** The other person is typing a message right now. */
   readonly remoteTyping = signal(false);
-
-  private channel: RTCDataChannel | null = null;
-  private detach: (() => void) | null = null;
 
   /** Whether we last told the other side "I'm typing", and when. */
   private typing = false;
@@ -80,22 +67,16 @@ export class ChatService {
       this.stopTimers();
     });
 
-    // Follow whichever channel the current call has (null between calls).
-    effect(() => {
-      const channel = this.peer.dataChannel();
-      untracked(() => this.attach(channel));
+    this.data.changed$.pipe(takeUntilDestroyed()).subscribe((channel) => this.onChannelChanged(channel));
+    this.data.received$.pipe(takeUntilDestroyed()).subscribe((message) => {
+      if (message.type === 'chat') this.receive(message);
+      else if (message.type === 'typing') this.setRemoteTyping(message.typing);
+      else if (message.type === 'receipt') this.applyReceipt(message.status, message.ids);
     });
 
-    // Tell the other side our state as soon as the channel opens, and again
-    // on every change (mute, camera off, screen share, recording).
+    // Channel closed: nobody to type to, and nobody typing.
     effect(() => {
-      const state: RemoteMediaState = {
-        mic: this.media.micEnabled() && this.media.hasAudio(),
-        cam: this.media.camEnabled() && this.media.hasVideo(),
-        screen: this.media.sharing(),
-        recording: this.recorder.recording(),
-      };
-      if (this.channelOpen()) untracked(() => this.post({ type: 'state', ...state }));
+      if (!this.data.open()) untracked(() => this.stopTimers());
     });
   }
 
@@ -114,7 +95,7 @@ export class ChatService {
     if (replyTo) {
       message.replyTo = { id: replyTo.id, from: replyTo.from, text: replyTo.text.slice(0, MAX_QUOTE_LENGTH) };
     }
-    if (!this.post(message)) return false;
+    if (!this.data.post(message)) return false;
     this.messages.update((list) => [...list, { ...message, mine: true, status: 'sent' }]);
     // The message itself ends the other side's "typing…": no need to say so.
     this.clearTyping();
@@ -134,7 +115,7 @@ export class ChatService {
     if (!this.channelOpen()) return;
     const now = Date.now();
     if (!this.typing || now - this.typingSentAt >= TYPING_RESEND_MS) {
-      if (this.post({ type: 'typing', typing: true })) {
+      if (this.data.post({ type: 'typing', typing: true })) {
         this.typing = true;
         this.typingSentAt = now;
       }
@@ -164,20 +145,12 @@ export class ChatService {
     this.messages.set([]);
     this.unread.set(0);
     this.panelOpen.set(false);
-    this.remoteState.set(null);
     this.unreadIds = [];
     this.stopTimers();
   }
 
-  private attach(channel: RTCDataChannel | null): void {
-    if (channel === this.channel) return;
-    this.detach?.();
-    this.detach = null;
-    this.channel = channel;
-    this.channelOpen.set(false);
-    this.remoteState.set(null);
+  private onChannelChanged(channel: RTCDataChannel | null): void {
     this.stopTimers();
-
     if (!channel) {
       this.panelOpen.set(false); // call over: nobody to chat with
       return;
@@ -186,50 +159,9 @@ export class ChatService {
     this.messages.set([]);
     this.unread.set(0);
     this.unreadIds = [];
-
-    const onOpen = () => {
-      rtcLog('💬', '[chat] data channel open');
-      this.channelOpen.set(true);
-    };
-    const onClose = () => {
-      this.channelOpen.set(false);
-      this.stopTimers();
-    };
-    const onMessage = (event: MessageEvent) => this.receive(event.data);
-    channel.addEventListener('open', onOpen);
-    channel.addEventListener('close', onClose);
-    channel.addEventListener('message', onMessage);
-    this.detach = () => {
-      channel.removeEventListener('open', onOpen);
-      channel.removeEventListener('close', onClose);
-      channel.removeEventListener('message', onMessage);
-    };
-
-    // The answerer gets the channel via `ondatachannel`, and by the time we
-    // look at it it may ALREADY be open: then no 'open' event will ever come.
-    if (channel.readyState === 'open') onOpen();
   }
 
-  private receive(raw: unknown): void {
-    const message = parseDataMessage(raw);
-    if (!message) {
-      console.warn('Ignored an invalid data channel message');
-      return;
-    }
-    if (message.type === 'state') {
-      const { mic, cam, screen, recording } = message;
-      rtcLog('📡', '[chat] remote state', { mic, cam, screen, recording });
-      this.remoteState.set({ mic, cam, screen, recording });
-      return;
-    }
-    if (message.type === 'typing') {
-      this.setRemoteTyping(message.typing);
-      return;
-    }
-    if (message.type === 'receipt') {
-      this.applyReceipt(message.status, message.ids);
-      return;
-    }
+  private receive(message: ChatMessage): void {
     if (this.messages().some((m) => m.id === message.id)) return; // duplicate
     this.setRemoteTyping(false); // they finished typing: here's the message
     const entry: ChatEntry = { ...message, mine: false };
@@ -238,9 +170,9 @@ export class ChatService {
     this.received$.next(entry);
 
     if (this.isReading()) {
-      this.post({ type: 'receipt', status: 'read', ids: [message.id] });
+      this.data.post({ type: 'receipt', status: 'read', ids: [message.id] });
     } else {
-      this.post({ type: 'receipt', status: 'delivered', ids: [message.id] });
+      this.data.post({ type: 'receipt', status: 'delivered', ids: [message.id] });
       this.unreadIds.push(message.id);
     }
   }
@@ -254,7 +186,7 @@ export class ChatService {
   private markRead(): void {
     if (!this.unreadIds.length || !this.isReading()) return;
     for (let i = 0; i < this.unreadIds.length; i += MAX_RECEIPT_IDS) {
-      this.post({ type: 'receipt', status: 'read', ids: this.unreadIds.slice(i, i + MAX_RECEIPT_IDS) });
+      this.data.post({ type: 'receipt', status: 'read', ids: this.unreadIds.slice(i, i + MAX_RECEIPT_IDS) });
     }
     this.unreadIds = [];
   }
@@ -280,7 +212,7 @@ export class ChatService {
   private stopTyping(): void {
     const wasTyping = this.typing;
     this.clearTyping();
-    if (wasTyping) this.post({ type: 'typing', typing: false });
+    if (wasTyping) this.data.post({ type: 'typing', typing: false });
   }
 
   private clearTyping(): void {
@@ -293,17 +225,5 @@ export class ChatService {
     this.clearTyping();
     clearTimeout(this.remoteTypingTimer);
     this.remoteTyping.set(false);
-  }
-
-  private post(message: DataMessage): boolean {
-    const channel = this.channel;
-    if (!channel || channel.readyState !== 'open') return false;
-    try {
-      channel.send(JSON.stringify(message));
-      return true;
-    } catch (err) {
-      console.warn('Could not send on the data channel', err);
-      return false;
-    }
   }
 }

@@ -1,0 +1,27 @@
+<!-- The chat itself is hidden while closed, so this is what screen readers announce. -->
+<div class="stack" aria-live="polite">
+  @for (toast of toasts(); track toast.entry.id) {
+    @let m = toast.entry;
+    @let dx = drag()?.id === m.id ? drag()!.dx : 0;
+    <button
+      type="button"
+      class="toast"
+      [class.dragging]="dx !== 0"
+      [style.transform]="dx ? 'translateX(' + dx + 'px)' : null"
+      [style.opacity]="dx ? 1 - Math.min(Math.abs(dx) / (swipeDismiss * 1.5), 0.8) : null"
+      [attr.aria-label]="m.from + ': ' + m.text + '. Open the chat.'"
+      appSwipe
+      [swipeThreshold]="swipeDismiss"
+      (swipeStart)="stopTimer(m.id)"
+      (swipeMove)="drag.set($event ? { id: m.id, dx: $event } : null)"
+      (swiped)="dismiss(m.id)"
+      (tapped)="chat.openPanel()"
+      (swipeCancel)="restartTimer(m.id)"
+      (click)="onClick($event)"
+    >
+      <span class="from">{{ m.from }}</span>
+      <!-- {{ }} escapes HTML: a message can never inject markup. -->
+      <span class="text">{{ m.text }}</span>
+    </button>
+  }
+</div>

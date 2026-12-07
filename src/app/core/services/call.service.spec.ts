@@ -4,6 +4,7 @@ import { Subject } from 'rxjs';
 import type { JoinedPayload, PeerJoinedPayload, RoomFullPayload, SignalPayload } from '../models/signal-message';
 import { CallService, PEER_LEFT_DELAY_MS } from './call.service';
 import { ChatService } from './chat.service';
+import { RemoteStateService } from './remote-state.service';
 import { MediaService } from './media.service';
 import { PeerConnectionService } from './peer-connection.service';
 import { SignalingService } from './signaling.service';
@@ -48,6 +49,7 @@ describe('CallService', () => {
   let signaling: FakeSignaling;
   let peer: FakePeer;
   let chat: { reset: ReturnType<typeof vi.fn> };
+  let remoteState: { reset: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -55,12 +57,14 @@ describe('CallService', () => {
     signaling = new FakeSignaling();
     peer = new FakePeer();
     chat = { reset: vi.fn() };
+    remoteState = { reset: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         { provide: MediaService, useValue: media },
         { provide: SignalingService, useValue: signaling },
         { provide: PeerConnectionService, useValue: peer },
         { provide: ChatService, useValue: chat },
+        { provide: RemoteStateService, useValue: remoteState },
       ],
     });
     call = TestBed.inject(CallService);
@@ -194,6 +198,7 @@ describe('CallService', () => {
     expect(peer.close).toHaveBeenCalled();
     expect(media.stopAll).toHaveBeenCalled();
     expect(chat.reset).toHaveBeenCalled();
+    expect(remoteState.reset).toHaveBeenCalled();
 
     signaling.peerJoined$.next({ name: 'Carol' }); // no longer listening
     expect(call.state()).toBe('ended');
