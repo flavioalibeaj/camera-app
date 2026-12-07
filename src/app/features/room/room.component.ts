@@ -1,6 +1,5 @@
 import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
 import { CdkDrag } from '@angular/cdk/drag-drop';
-import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -18,9 +17,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
@@ -36,12 +33,12 @@ import { readStoredName } from '../../core/utils/display-name.util';
 import { formatDuration } from '../../core/utils/format.util';
 import { parseRoomCode } from '../../core/utils/room-id.util';
 import { LocalPreviewComponent } from '../../shared/local-preview/local-preview.component';
-import { PermissionCardComponent } from '../../shared/permission-card/permission-card.component';
 import { CallControlsComponent } from './call-controls/call-controls.component';
 import { ChatPanelComponent } from './chat-panel/chat-panel.component';
 import { ChatToastsComponent } from './chat-toasts/chat-toasts.component';
 import { ConnectionStatusComponent } from './connection-status/connection-status.component';
-import { WaitingCardComponent } from './waiting-card/waiting-card.component';
+import { RemoteMiniComponent } from './remote-mini/remote-mini.component';
+import { RoomStateComponent } from './room-state/room-state.component';
 
 /** States in which you are "in the room" and the call UI is shown. */
 const LIVE_STATES: ReadonlySet<CallState> = new Set(['waiting', 'connecting', 'in-call', 'reconnecting', 'peer-left']);
@@ -54,19 +51,16 @@ export const CHAT_FULL_WIDTH_QUERY = '(max-width: 599px)';
   selector: 'app-room',
   imports: [
     CdkDrag,
-    NgTemplateOutlet,
     MatButtonModule,
-    MatCardModule,
     MatIconModule,
-    MatProgressSpinnerModule,
     MatSidenavModule,
     LocalPreviewComponent,
-    PermissionCardComponent,
     CallControlsComponent,
     ChatPanelComponent,
     ChatToastsComponent,
     ConnectionStatusComponent,
-    WaitingCardComponent,
+    RemoteMiniComponent,
+    RoomStateComponent,
   ],
   templateUrl: './room.component.html',
   styleUrl: './room.component.scss',
@@ -129,24 +123,9 @@ export class RoomComponent implements OnInit {
    * video keeps playing in a small floating window over the chat.
    */
   protected readonly showMini = computed(() => this.chat.panelOpen() && this.showRemote() && this.chatFullWidth());
-  /** A drag ends with a click; that one mustn't close the chat. */
-  private miniDragged = false;
 
   /** Desktop + connected: the controls fade out when you stop moving the mouse. */
   private readonly autoHide = computed(() => this.call.state() === 'in-call' && !this.isHandset());
-
-  protected miniDragStarted(): void {
-    this.miniDragged = true;
-  }
-
-  /** Tap the mini video: back to the call. */
-  protected miniClicked(): void {
-    if (this.miniDragged) {
-      this.miniDragged = false;
-      return;
-    }
-    this.chat.closePanel();
-  }
 
   private started = false;
   private hideTimer: ReturnType<typeof setTimeout> | null = null;

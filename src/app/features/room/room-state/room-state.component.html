@@ -1,0 +1,54 @@
+@if (!validRoom()) {
+  <mat-card appearance="outlined" class="center card" role="alert">
+    <mat-card-header><mat-card-title>That's not a valid room link</mat-card-title></mat-card-header>
+    <mat-card-content><p>Check the link, or start a new call from the lobby.</p></mat-card-content>
+    <mat-card-actions align="end"><button mat-flat-button (click)="backToLobby.emit()">Back to lobby</button></mat-card-actions>
+  </mat-card>
+} @else {
+  @switch (state()) {
+    @case ('waiting') {
+      <app-waiting-card class="center" [link]="link()" />
+    }
+    @case ('connecting') {
+      <div class="center message" role="status">
+        <mat-progress-spinner mode="indeterminate" diameter="40" />
+        <span>Connecting to {{ peerLabel() }}…</span>
+      </div>
+    }
+    @case ('peer-left') {
+      <div class="center message" role="status">{{ peerLabel() }} left</div>
+    }
+    @case ('reconnecting') {
+      <div class="banner" role="status">Connection lost. Reconnecting…</div>
+    }
+    @case ('room-full') {
+      <mat-card appearance="outlined" class="center card" role="alert">
+        <mat-card-header><mat-card-title>This room is full</mat-card-title></mat-card-header>
+        <mat-card-content><p>Calls are 1-to-1, and two people are already here. Ask for a new link, or start your own call.</p></mat-card-content>
+        <mat-card-actions align="end"><button mat-flat-button (click)="backToLobby.emit()">Back to lobby</button></mat-card-actions>
+      </mat-card>
+    }
+    @case ('error') {
+      <div class="center error">
+        <app-permission-card [error]="cameraError()" (retry)="retry.emit()" />
+        <button mat-button (click)="backToLobby.emit()">Back to lobby</button>
+      </div>
+    }
+    <!-- Before join: waiting for camera/mic permission and getUserMedia(). -->
+    @case ('idle') {
+      <ng-container *ngTemplateOutlet="starting" />
+    }
+    @case ('getting-media') {
+      <ng-container *ngTemplateOutlet="starting" />
+    }
+    <!-- in-call: the remote video says it all. ended: we're navigating away. -->
+    @case ('in-call') {}
+    @case ('ended') {}
+  }
+  <ng-template #starting>
+    <div class="center message" role="status">
+      <mat-progress-spinner mode="indeterminate" diameter="40" />
+      <span>Starting your camera…</span>
+    </div>
+  </ng-template>
+}

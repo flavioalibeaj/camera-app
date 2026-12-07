@@ -1,0 +1,7 @@
+<button type="button" class="mini" (click)="clicked()" [attr.aria-label]="'Back to the video call with ' + name()">
+  @if (camOff()) {
+    <span class="avatar" aria-hidden="true">{{ initial() }}</span>
+  } @else {
+    <video [srcObject]="stream()" [muted]="true" [class.screen]="sharing()" autoplay playsinline></video>
+  }
+</button>

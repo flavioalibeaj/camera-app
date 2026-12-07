@@ -1,0 +1,38 @@
+@use '../overlay';
+
+// No box of its own: everything is placed over the room's video.
+:host {
+  display: contents;
+}
+
+.card {
+  width: min(440px, calc(100vw - 32px));
+}
+
+.message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  font: var(--mat-sys-title-medium);
+  text-align: center;
+}
+
+.error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(480px, 100vw);
+}
+
+.banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: var(--mat-sys-error);
+  color: var(--mat-sys-on-error);
+  font: var(--mat-sys-label-large);
+}
