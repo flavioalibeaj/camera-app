@@ -47,7 +47,7 @@ export class ShellComponent implements OnInit {
   protected readonly links: NavLink[] = [
     { path: '/call', icon: 'video_call', label: 'Call' },
     // { path: '/camera', icon: 'photo_camera', label: 'Camera' },
-    // { path: '/gallery', icon: 'photo_library', label: 'Gallery' },
+    { path: '/gallery', icon: 'photo_library', label: 'Gallery' },
   ];
 
   private readonly router = inject(Router);

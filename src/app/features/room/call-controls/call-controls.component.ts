@@ -90,7 +90,7 @@ import { RecorderService } from '../../../core/services/recorder.service';
         <mat-icon>photo_camera</mat-icon>
       </button>
 
-      <!-- @if (recorder.supported) {
+      @if (recorder.supported) {
         <button
           mat-fab
           class="control"
@@ -102,7 +102,7 @@ import { RecorderService } from '../../../core/services/recorder.service';
         >
           <mat-icon>{{ recorder.recording() ? 'stop' : 'radio_button_checked' }}</mat-icon>
         </button>
-      } -->
+      }
     }
 
     <!-- Chat: only once the data channel is open (there's someone to talk to). -->

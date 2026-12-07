@@ -7,11 +7,11 @@ export const routes: Routes = [
   //   loadComponent: () => import('./features/camera/camera.component').then((m) => m.CameraComponent),
   //   title: 'Camera',
   // },
-  // {
-  //   path: 'gallery',
-  //   loadComponent: () => import('./features/gallery/gallery.component').then((m) => m.GalleryComponent),
-  //   title: 'Gallery',
-  // },
+  {
+    path: 'gallery',
+    loadComponent: () => import('./features/gallery/gallery.component').then((m) => m.GalleryComponent),
+    title: 'Gallery',
+  },
   {
     path: 'call',
     loadComponent: () => import('./features/lobby/lobby.component').then((m) => m.LobbyComponent),
