@@ -288,6 +288,17 @@ describe('ChatService', () => {
     });
   });
 
+  it('announces each new message from the other person (not mine, not duplicates)', () => {
+    const channel = openChannel();
+    const received: string[] = [];
+    chat.received$.subscribe((m) => received.push(m.text));
+
+    channel.receive(incoming('hi', 'id-1'));
+    channel.receive(incoming('hi', 'id-1'));
+    chat.send('mine');
+    expect(received).toEqual(['hi']);
+  });
+
   it('stores the remote state', () => {
     const channel = openChannel();
     channel.receive(JSON.stringify({ type: 'state', mic: false, cam: true, screen: false, recording: false }));

@@ -38,6 +38,7 @@ import { LocalPreviewComponent } from '../../shared/local-preview/local-preview.
 import { PermissionCardComponent } from '../../shared/permission-card/permission-card.component';
 import { CallControlsComponent } from './call-controls/call-controls.component';
 import { ChatPanelComponent } from './chat-panel/chat-panel.component';
+import { ChatToastsComponent } from './chat-toasts/chat-toasts.component';
 import { ConnectionStatusComponent } from './connection-status/connection-status.component';
 import { WaitingCardComponent } from './waiting-card/waiting-card.component';
 
@@ -62,6 +63,7 @@ export const CHAT_FULL_WIDTH_QUERY = '(max-width: 599px)';
     PermissionCardComponent,
     CallControlsComponent,
     ChatPanelComponent,
+    ChatToastsComponent,
     ConnectionStatusComponent,
     WaitingCardComponent,
   ],

@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { DestroyRef, effect, inject, Injectable, signal, untracked } from '@angular/core';
 import type { ChatMessage, DataMessage, ReceiptStatus, RemoteMediaState } from '../models/data-message';
 import { MAX_CHAT_LENGTH, MAX_QUOTE_LENGTH, MAX_RECEIPT_IDS, parseDataMessage } from '../utils/data-message.util';
+import { Subject } from 'rxjs';
 import { readStoredName } from '../utils/display-name.util';
 import { rtcLog } from '../utils/rtc-log';
 import { MediaService } from './media.service';
@@ -54,6 +55,8 @@ export class ChatService {
   readonly channelOpen = signal(false);
   /** The other person's mic/camera/screen/recording, as they last told us (null = unknown). */
   readonly remoteState = signal<RemoteMediaState | null>(null);
+  /** Each new message from the other person, as it arrives (for the pop-ups over the video). */
+  readonly received$ = new Subject<ChatEntry>();
   /** The other person is typing a message right now. */
   readonly remoteTyping = signal(false);
 
@@ -229,8 +232,10 @@ export class ChatService {
     }
     if (this.messages().some((m) => m.id === message.id)) return; // duplicate
     this.setRemoteTyping(false); // they finished typing: here's the message
-    this.messages.update((list) => [...list, { ...message, mine: false }]);
+    const entry: ChatEntry = { ...message, mine: false };
+    this.messages.update((list) => [...list, entry]);
     if (!this.panelOpen()) this.unread.update((n) => n + 1);
+    this.received$.next(entry);
 
     if (this.isReading()) {
       this.post({ type: 'receipt', status: 'read', ids: [message.id] });

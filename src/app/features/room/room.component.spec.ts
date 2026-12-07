@@ -55,6 +55,8 @@ class FakeChat {
   channelOpen = signal(false);
   remoteState = signal<RemoteMediaState | null>(null);
   remoteTyping = signal(false);
+  received$ = new Subject<ChatEntry>();
+  openPanel = vi.fn(() => this.panelOpen.set(true));
   send = vi.fn(() => true);
   notifyTyping = vi.fn();
   closePanel = vi.fn(() => this.panelOpen.set(false));

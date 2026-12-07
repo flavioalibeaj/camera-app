@@ -112,25 +112,26 @@
           <app-connection-status class="status" />
         }
 
-        <!-- Being recorded is something you should always know about. -->
-        @if (recorder.recording() || remoteRecording()) {
-          <div class="notices">
-            @if (recorder.recording()) {
-              <!-- Announced once ("Recording"), not every second. -->
-              <div class="rec" role="status">
-                <span class="dot" aria-hidden="true"></span>
-                <span class="cdk-visually-hidden">Recording</span>
-                <span aria-hidden="true">REC {{ recTime() }}</span>
-              </div>
-            }
-            @if (remoteRecording()) {
-              <div class="rec" role="status">
-                <span class="dot" aria-hidden="true"></span>
-                {{ peerLabel() }} is recording this call
-              </div>
-            }
-          </div>
-        }
+        <!-- Top center: recording notices, then new chat messages popping up. -->
+        <div class="notices">
+          <!-- Being recorded is something you should always know about. -->
+          @if (recorder.recording()) {
+            <!-- Announced once ("Recording"), not every second. -->
+            <div class="rec" role="status">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="cdk-visually-hidden">Recording</span>
+              <span aria-hidden="true">REC {{ recTime() }}</span>
+            </div>
+          }
+          @if (remoteRecording()) {
+            <div class="rec" role="status">
+              <span class="dot" aria-hidden="true"></span>
+              {{ peerLabel() }} is recording this call
+            </div>
+          }
+          <!-- Read a message without opening the chat: tap to open it, swipe to dismiss. -->
+          <app-chat-toasts />
+        </div>
 
         @if (remoteCamOff()) {
           <!-- Without this you'd just see black and wonder if the call froze. -->
